@@ -79,7 +79,7 @@ async function ListingContent({ params }: Pick<Props, "params">) {
 
             <div className="flex items-start justify-between gap-4">
               <p className="text-caption text-fg-muted">
-                Test-mode checkout. Meet in public and check the item before paying.{" "}
+                Demo listing: this item isn&rsquo;t really for sale. Checkout is simulated.{" "}
                 <TextLink href="/safety" className="font-medium">
                   Safety tips
                 </TextLink>

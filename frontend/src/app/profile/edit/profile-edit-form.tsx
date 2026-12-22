@@ -157,6 +157,7 @@ function EditForm({ me, locations, onAvatar }: { me: Me; locations: Location[]; 
               id="field-username"
               name="username"
               value={username}
+              readOnly={me.is_demo}
               onChange={(e) => setUsername(e.target.value)}
               autoComplete="username"
               required

@@ -1,6 +1,6 @@
 # Security Plan
 
-Last updated: 2026-10-14 · Status: Phase 14 — audit fixes done (not deployed)
+Last updated: 2026-12-23 · Status: Phase 18 — demo hardening done (not deployed yet)
 
 ## 1. Principles
 1. **Server decides.** Identity comes from a verified token. Ownership, roles, and states are checked on the server.
@@ -49,13 +49,21 @@ Last updated: 2026-10-14 · Status: Phase 14 — audit fixes done (not deployed)
 | T36 | Bait-and-switch / restricted edits (A5, A6) | API 409/403 + triggers on `listings` and `listing_images` (reserved: 23514; restricted: 42501); order keeps description and condition | API and direct SQL both refused |
 | T37 | Moderator self-dealing (A7) | `admin_resolve_dispute` refuses when the admin is the buyer or seller | 403 `own_dispute` |
 | T38 | Memory exhaustion from photos (C1) | PNG/WebP ≤ 16 MP (JPEG ≤ 40 MP, decoded at reduced scale); one decode at a time per process; browser shrinks to 2000 px | 20 MP PNG refused; 20 MP JPEG accepted |
+| T39 | Uploading straight to Storage, skipping the API (found 2026-12-23: plain text was accepted as `image/webp`, with no photo checks, GPS removal, or rate limit) | The API approves each exact random path just before uploading (`app.approve_uploads`, 2 minutes, used up in the transaction that saves the photo); the Storage insert policy accepts only approved paths; nobody has update. Browsers can't approve: schema `app` is not exposed. Still uses the user's own token, not the secret key | Direct upload to own folder → refused; replace after delete → refused; expired or other folder → refused |
+| T40 | A visitor locks others out of a shared demo account | `app_metadata.demo` (signed, users can't set it): trigger on `auth.users` refuses email and password changes; API refuses deletion and username change; log out ends only this browser's session | Password/email change, delete, rename → refused; normal accounts unaffected |
 | T20 | Error leaks | Central handler returns generic 500; details only in logs with request ID; OpenAPI docs off in production | Forced error → no stack trace in response |
+
+**Accepted for the public demo (Phase 18).** The demo password is public, so anyone can post text and
+photos as a demo user, and anyone can act as moderator (hide listings, restrict users). Nothing real is
+at stake: sign-ups are closed, data is fictional, and a reset restores it. Don't use the site for real
+accounts while the moderator button is public. The reset script needs the secret key and runs only from
+the owner's machine, never in CI.
 
 ## 3. Keys and secrets
 | Key | Where it may live | Notes |
 |---|---|---|
 | Publishable key (`sb_publishable_…`) | Frontend env, browser | Public by design. Only reaches Auth and public Storage reads |
-| Secret key (`sb_secret_…`) | Backend env only | **Only use:** delete an Auth user during account deletion (`app/services/auth_admin.py`, the only file that reads it; stored as `SecretStr`). Never in frontend, CI, or logs. Missing → `DELETE /me` is 503 and nothing is removed |
+| Secret key (`sb_secret_…`) | Backend env only | **Only use in the app:** delete an Auth user during account deletion (`app/services/auth_admin.py`, the only file that reads it; stored as `SecretStr`). Never in frontend, CI, or logs. Missing → `DELETE /me` is 503 and nothing is removed |
 | `DATABASE_URL` for `api_app` | Backend env only | Role without BYPASSRLS |
 | `MOCKPAY_WEBHOOK_SECRET`, `MOCKCOURIER_WEBHOOK_SECRET` | Backend env only | Sign and verify simulated webhooks. Local/test use fixed dev defaults; production refuses to start with a default secret |
 | Local CLI keys | Local `.env`, CI | Printed by `supabase start`; only valid for the local stack |

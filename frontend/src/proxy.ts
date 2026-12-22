@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { DEMO_PASSWORD } from "@/lib/site";
 
 // Pages that need a signed-in user. The API checks again; this is only for UX.
 const PROTECTED = [
@@ -16,7 +17,8 @@ const PROTECTED = [
   "/wallet",
   "/admin",
 ];
-const GUEST_ONLY = ["/login", "/register"];
+// With demo accounts on, /login stays open so a visitor can switch roles.
+const GUEST_ONLY = DEMO_PASSWORD ? ["/register"] : ["/login", "/register"];
 
 const matches = (path: string, prefixes: string[]) =>
   prefixes.some((p) => path === p || path.startsWith(`${p}/`));

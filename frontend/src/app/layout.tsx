@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import { DemoBanner } from "@/components/demo-banner";
 import { Providers } from "@/components/providers";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
@@ -14,7 +15,10 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: "Marketplace",
-  description: "Buy and sell new and preloved items in the Philippines.",
+  description:
+    "A portfolio demo of a secondhand marketplace: listings, chat, offers, and a simulated checkout. Nothing is for sale.",
+  // A demo must not turn up when people search for real items.
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {
@@ -31,6 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           Skip to content
         </a>
+        <DemoBanner />
         <Providers>
           <SiteHeader />
           {/* Skip-link target. Pages render their own <main> inside. At least one screen tall,

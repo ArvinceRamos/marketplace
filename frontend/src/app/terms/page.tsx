@@ -5,22 +5,22 @@ import { TextLink } from "@/components/ui/text-link";
 
 export const metadata: Metadata = {
   title: "Terms of use · Marketplace",
-  description: "The rules for using Marketplace to buy and sell items.",
+  description: "The rules for using the Marketplace demo.",
 };
 
 export default function TermsPage() {
   return (
     <Page title="Terms of use" width="prose">
-      <InfoIntro updated="13 October 2026">
+      <InfoIntro updated="23 December 2026">
         By creating an account or using Marketplace, you agree to these terms. They are written in
         plain language and are not legal advice.
       </InfoIntro>
 
       <InfoSection id="service" title="What Marketplace is">
         <InfoText>
-          Marketplace is a free, non-commercial place to list items and talk with buyers and sellers in
-          the Philippines. We are not a party to any sale. We do not handle payments or deliveries, check
-          items, or guarantee that a listing is true.
+          Marketplace is a portfolio demo, not a real shop. Listings, sellers, orders, payments, couriers,
+          and wallet balances are fictional or simulated. Nothing here is for sale: do not send money,
+          ship items, or meet anyone because of this site. Demo data is reset from time to time.
         </InfoText>
       </InfoSection>
 
@@ -37,8 +37,8 @@ export default function TermsPage() {
 
       <InfoSection id="listings" title="Listing items">
         <InfoList>
-          <li>Only list items you own and can legally sell.</li>
-          <li>Describe the item and its condition honestly, and use your own photos.</li>
+          <li>Post made-up test listings only. Do not offer real items for sale.</li>
+          <li>Use photos you took yourself or are allowed to use.</li>
           <li>Pick the right category, and mark items as sold when they are gone.</li>
           <li>
             Do not list anything on the{" "}
@@ -73,8 +73,7 @@ export default function TermsPage() {
 
       <InfoSection id="liability" title="No guarantees">
         <InfoText>
-          Marketplace is provided &ldquo;as is&rdquo;. It may be slow, change, or stop working. Deals are
-          between buyers and sellers, and we are not responsible for the items, payments, or meetups.
+          Marketplace is provided &ldquo;as is&rdquo;. It may be slow, change, or stop working.
           This does not remove any rights you have under Philippine law.
         </InfoText>
       </InfoSection>

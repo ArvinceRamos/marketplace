@@ -6,17 +6,44 @@ into another user's folder.
 """
 
 import logging
+import uuid
+from collections.abc import Awaitable, Callable
 
 import httpx2
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.errors import AppError
 
 logger = logging.getLogger("app.storage")
 
+# Approves exact paths for upload (SECURITY_PLAN T39). Must commit before the upload
+# starts, because Storage checks the approval on its own connection.
+Approve = Callable[[str, list[str]], Awaitable[None]]
+
 LISTING_BUCKET = "listing-images"
 AVATAR_BUCKET = "avatars"
 # Paths contain a random ID and files never change, so caches may keep them.
 _CACHE_SECONDS = "31536000"
+
+
+async def approve_uploads(conn: AsyncConnection, bucket: str, paths: list[str]) -> None:
+    await conn.execute(
+        text("select app.approve_uploads(:bucket, cast(:paths as text[]))"),
+        {"bucket": bucket, "paths": paths},
+    )
+
+
+async def finish_uploads(conn: AsyncConnection, bucket: str, paths: list[str]) -> None:
+    """Use up the approvals, in the same transaction that saves the photo."""
+    await conn.execute(
+        text("select app.finish_uploads(:bucket, cast(:paths as text[]))"),
+        {"bucket": bucket, "paths": paths},
+    )
+
+
+def new_name(folder: str | uuid.UUID, prefix: str = "") -> str:
+    return f"{folder}/{prefix}{uuid.uuid4().hex}"
 
 
 class Storage:

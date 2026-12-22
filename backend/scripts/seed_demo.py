@@ -1,12 +1,13 @@
-"""Load fake demo sellers, listings, and generated photos into the LOCAL Supabase stack.
+"""Load the demo: fake sellers, listings with photos, orders, and a moderator.
 
-Run from the repo root:  npm run db:demo
-Safe to re-run: it removes the previous demo users (and their photos) first.
-Refuses to run against anything except localhost.
+Run from the repo root:  npm run db:demo            (local stack)
+                         npm run db:demo -- --hosted <project-ref>
+Safe to re-run: it first removes the previous demo accounts (`…@demo.test`) and
+everything they made. Other accounts are never touched.
 """
 
+import argparse
 import asyncio
-import hashlib
 import io
 import json
 import os
@@ -16,14 +17,16 @@ import shutil
 import subprocess
 import sys
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
 import asyncpg
 import httpx2
-from PIL import Image, ImageDraw
 
+from app.services.images import ProcessedImage, process_image
 from scripts.demo_data import LISTINGS, SELLERS
+from scripts.demo_drawings import draw
 from scripts.demo_orders import seed_orders, settle_demo_money
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -32,24 +35,44 @@ ADMIN_DSN = os.environ.get(
 )
 DEMO_DOMAIN = "demo.test"
 BUCKET = "listing-images"
-FULL_SIZE = (1200, 1500)  # 4:5, matches the frontend media frame
-THUMB_SIZE = (480, 600)
-
-# Soft backgrounds and darker shape colors (pairs), chosen per listing.
-PALETTE = [
-    ("#eef0ff", "#4643d4"),
-    ("#fdeef0", "#c2334a"),
-    ("#e9f8ef", "#23794f"),
-    ("#fff6e5", "#b7791f"),
-    ("#eef1f2", "#4b5359"),
-    ("#e6f4fb", "#1f6f99"),
-]
+PHOTO_DIR = Path(__file__).with_name("demo_photos")
 
 
-def _require_local(url: str) -> None:
-    host = urlparse(url).hostname
-    if host not in {"127.0.0.1", "localhost"}:
-        sys.exit(f"Refusing to seed non-local host {host!r}.")
+@dataclass(frozen=True)
+class Target:
+    api_url: str
+    secret_key: str
+    admin_dsn: str
+    password: str
+
+
+def _local_target() -> Target:
+    status = _local_status()
+    for url in (status["API_URL"], ADMIN_DSN):
+        if urlparse(url).hostname not in {"127.0.0.1", "localhost"}:
+            sys.exit(f"Refusing to seed non-local host {urlparse(url).hostname!r}.")
+    password = os.environ.get("DEMO_PASSWORD") or secrets.token_urlsafe(10)
+    return Target(status["API_URL"], status["SECRET_KEY"], ADMIN_DSN, password)
+
+
+def _hosted_target(ref: str) -> Target:
+    """Only with the project named on the command line and in both addresses, so a
+    leftover environment variable can't send this to the wrong database."""
+    names = ("DEMO_API_URL", "DEMO_SECRET_KEY", "DEMO_ADMIN_DSN", "DEMO_PASSWORD")
+    missing = [n for n in names if not os.environ.get(n)]
+    if missing:
+        sys.exit(f"Set {', '.join(missing)} first (README, Demo data on the hosted site).")
+    api_url, secret, dsn, password = (os.environ[n] for n in names)
+    db = urlparse(dsn)
+    if not re.fullmatch(r"[a-z]{20}", ref):
+        sys.exit("The project ref is the 20 letters in https://<ref>.supabase.co.")
+    if api_url.rstrip("/") != f"https://{ref}.supabase.co":
+        sys.exit(f"DEMO_API_URL is not project {ref}.")
+    if db.hostname != f"db.{ref}.supabase.co" and db.username != f"postgres.{ref}":
+        sys.exit(f"DEMO_ADMIN_DSN is not project {ref}.")
+    if len(password) < 8:
+        sys.exit("DEMO_PASSWORD needs at least 8 characters.")
+    return Target(api_url.rstrip("/"), secret, dsn, password)
 
 
 def _local_status() -> dict:
@@ -68,93 +91,73 @@ def _local_status() -> dict:
     return json.loads(out[out.index("{") :])
 
 
-# --- placeholder photos --------------------------------------------------------------
+# --- photos ---
 
 
-def _draw_photo(seed: str, parent_slug: str, variant: int) -> Image.Image:
-    """A simple flat illustration: soft background and one shape per category family."""
-    h = int(hashlib.sha256(seed.encode()).hexdigest(), 16)
-    bg, fg = PALETTE[(h + variant) % len(PALETTE)]
-    w, ht = FULL_SIZE
-    img = Image.new("RGB", FULL_SIZE, bg)
-    d = ImageDraw.Draw(img)
-    cx, cy = w // 2 + (variant * 60 - 60), ht // 2
-    if parent_slug == "electronics":
-        d.rounded_rectangle((cx - 230, cy - 420, cx + 230, cy + 420), 60, fill=fg)
-        d.rounded_rectangle((cx - 190, cy - 360, cx + 190, cy + 330), 24, fill=bg)
-        d.ellipse((cx - 22, cy + 355, cx + 22, cy + 399), fill=bg)
-    elif parent_slug == "fashion":
-        d.polygon(
-            [
-                (cx - 300, cy - 330),
-                (cx - 110, cy - 420),
-                (cx + 110, cy - 420),
-                (cx + 300, cy - 330),
-                (cx + 240, cy - 170),
-                (cx + 170, cy - 200),
-                (cx + 170, cy + 420),
-                (cx - 170, cy + 420),
-                (cx - 170, cy - 200),
-                (cx - 240, cy - 170),
-            ],
-            fill=fg,
-        )
-        d.ellipse((cx - 90, cy - 460, cx + 90, cy - 360), fill=bg)
-    elif parent_slug == "home-living":
-        d.rounded_rectangle((cx - 380, cy - 160, cx + 380, cy - 70), 20, fill=fg)
-        for x in (cx - 330, cx + 290):
-            d.rectangle((x, cy - 70, x + 40, cy + 330), fill=fg)
-    elif parent_slug == "vehicle-parts":
-        d.ellipse((cx - 360, cy - 360, cx + 360, cy + 360), fill=fg)
-        d.ellipse((cx - 230, cy - 230, cx + 230, cy + 230), fill=bg)
-        d.ellipse((cx - 70, cy - 70, cx + 70, cy + 70), fill=fg)
-    elif parent_slug == "baby-kids":
-        for dx, dy, r in ((-160, -120, 180), (170, -60, 140), (0, 220, 160)):
-            d.ellipse((cx + dx - r, cy + dy - r, cx + dx + r, cy + dy + r), fill=fg)
-    else:  # hobbies and anything else
-        d.rounded_rectangle((cx - 280, cy - 380, cx + 280, cy + 380), 28, fill=fg)
-        d.rectangle((cx - 250, cy - 350, cx - 200, cy + 350), fill=bg)
-    return img
+def slug(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
 
 
-def _webp(img: Image.Image, size: tuple[int, int]) -> bytes:
-    buf = io.BytesIO()
-    img.resize(size, Image.Resampling.LANCZOS).save(buf, "WEBP", quality=78, method=4)
-    return buf.getvalue()
+def _own_photos(title: str) -> list[Path]:
+    """Real photos for this listing, if any (see demo_photos/README.md)."""
+    pattern = re.compile(rf"{re.escape(slug(title))}(-[2-8])?\.(jpe?g|png|webp)", re.IGNORECASE)
+    return sorted(
+        (f for f in PHOTO_DIR.iterdir() if pattern.fullmatch(f.name)), key=lambda f: f.stem
+    )
+
+
+def _photos(title: str, category: str, count: int) -> list[ProcessedImage]:
+    """Real photos or drawings, through the API's photo pipeline (resized, no metadata)."""
+    if own := _own_photos(title):
+        return [process_image(f.read_bytes()) for f in own]
+    out = []
+    for variant in range(count):
+        buf = io.BytesIO()
+        draw(title, category, variant).save(buf, "PNG")
+        out.append(process_image(buf.getvalue()))
+    return out
 
 
 # --- main ------------------------------------------------------------------------------
 
 
 async def main() -> None:
-    status = _local_status()
-    api_url, secret = status["API_URL"], status["SECRET_KEY"]
-    for url in (api_url, ADMIN_DSN):
-        _require_local(url)
-    admin_headers = {"apikey": secret, "Authorization": f"Bearer {secret}"}
-    db = await asyncpg.connect(ADMIN_DSN)
-    http = httpx2.Client(base_url=api_url, headers=admin_headers, timeout=30)
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--hosted", metavar="PROJECT_REF", help="seed the hosted project")
+    args = parser.parse_args()
+    target = _hosted_target(args.hosted) if args.hosted else _local_target()
+
+    admin_headers = {"apikey": target.secret_key, "Authorization": f"Bearer {target.secret_key}"}
+    # No prepared-statement cache: the hosted pooler may not support it.
+    db = await asyncpg.connect(target.admin_dsn, statement_cache_size=0)
+    http = httpx2.Client(base_url=target.api_url, headers=admin_headers, timeout=120)
     try:
+        await _check_ready(db)  # before removing anything
         await _remove_previous(db, http)
-        password = os.environ.get("DEMO_PASSWORD") or secrets.token_urlsafe(10)
-        seller_ids = await _create_sellers(db, http, password)
-        parents = {
-            r["slug"]: r["parent_slug"]
-            for r in await db.fetch(
-                "select c.slug, p.slug as parent_slug from app.categories c "
-                "join app.categories p on p.id = c.parent_id"
-            )
-        }
-        count = 0
+        seller_ids = await _create_sellers(db, http, target.password)
         for n, row in enumerate(LISTINGS):
-            await _create_listing(db, http, seller_ids, parents, n, row)
-            count += 1
-        print(f"Created {len(seller_ids)} demo sellers and {count} listings.")
-        await seed_orders(db, http, seller_ids, password)
-        print(f"Demo sellers sign in with <username>@{DEMO_DOMAIN} and password from the console.")
+            await _create_listing(db, http, seller_ids, n, row)
+        print(f"Created {len(seller_ids)} demo sellers and {len(LISTINGS)} listings.")
+        await seed_orders(db, http, seller_ids, target.password)
+        print(f"Demo accounts sign in as <username>@{DEMO_DOMAIN}.")
+        if not args.hosted:
+            print(f"Password (local only): {target.password}")
     finally:
         http.close()
         await db.close()
+
+
+async def _check_ready(db: asyncpg.Connection) -> None:
+    """Every category and city the demo uses must exist, and migrations must be current."""
+    have = {r["slug"] for r in await db.fetch("select slug from app.categories")}
+    cities = {r["slug"] for r in await db.fetch("select slug from app.locations")}
+    missing = ({row[1] for row in LISTINGS} - have) | (
+        ({row[5] for row in LISTINGS} | {s[2] for s in SELLERS}) - cities
+    )
+    if missing:
+        sys.exit(f"Missing categories or cities: {', '.join(sorted(missing))}.")
+    if not await db.fetchval("select to_regclass('app.upload_grants') is not null"):
+        sys.exit("Apply the migrations first (20261223000100_demo_hardening.sql is missing).")
 
 
 async def _remove_previous(db: asyncpg.Connection, http: httpx2.Client) -> None:
@@ -163,18 +166,19 @@ async def _remove_previous(db: asyncpg.Connection, http: httpx2.Client) -> None:
         return
     ids = [u["id"] for u in users]
     await settle_demo_money(db, ids)
-    paths = await db.fetch(
-        "select i.full_path, i.thumb_path from app.listing_images i "
-        "join app.listings l on l.id = i.listing_id where l.seller_id = any($1::uuid[])",
-        ids,
+    files = await db.fetch(
+        "select bucket_id, name from storage.objects "
+        "where split_part(name, '/', 1) = any($1::text[]) order by bucket_id",
+        [str(i) for i in ids],
     )
-    prefixes = [p for r in paths for p in (r["full_path"], r["thumb_path"])]
-    for start in range(0, len(prefixes), 100):
-        http.request(
-            "DELETE",
-            f"/storage/v1/object/{BUCKET}",
-            json={"prefixes": prefixes[start : start + 100]},
-        )
+    for bucket in {f["bucket_id"] for f in files}:
+        names = [f["name"] for f in files if f["bucket_id"] == bucket]
+        for start in range(0, len(names), 20):  # small batches: Storage deletes are slow
+            http.request(
+                "DELETE",
+                f"/storage/v1/object/{bucket}",
+                json={"prefixes": names[start : start + 20]},
+            ).raise_for_status()
     for uid in ids:
         http.delete(f"/auth/v1/admin/users/{uid}").raise_for_status()
     print(f"Removed {len(ids)} previous demo users.")
@@ -192,6 +196,7 @@ async def _create_sellers(
                 "password": password,
                 "email_confirm": True,
                 "user_metadata": {"age_confirmed": True},
+                "app_metadata": {"demo": True},  # shared: login and account can't change
             },
         )
         res.raise_for_status()
@@ -205,7 +210,7 @@ async def _create_sellers(
             bio,
             city,
         )
-        # Spread "joined" dates over the past year (guard triggers skipped, local only).
+        # Spread "joined" dates over the past year (guard triggers skipped).
         async with db.transaction():
             await db.execute("set local session_replication_role = replica")
             await db.execute(
@@ -215,7 +220,6 @@ async def _create_sellers(
                 30 + len(ids) * 37,
             )
         ids.append(uid)
-    print(f"Demo password for every demo account (local only): {password}")
     return ids
 
 
@@ -243,7 +247,7 @@ def _deal_options(meetup: bool, delivery: bool, n: int) -> tuple[list[str], list
     return payments, couriers
 
 
-async def _create_listing(db, http, seller_ids, parents, n, row) -> None:
+async def _create_listing(db, http, seller_ids, n, row) -> None:
     (seller, category, title, pesos, condition, city, meetup, delivery, note, status, desc) = row
     seller_id = seller_ids[seller]
     payments, couriers = _deal_options(meetup, delivery, n)
@@ -269,15 +273,17 @@ async def _create_listing(db, http, seller_ids, parents, n, row) -> None:
         payments,
         couriers,
     )
-    photos = 1 + n % 3
-    for pos in range(photos):
-        img = _draw_photo(title, parents.get(category, ""), pos)
+    for pos, photo in enumerate(_photos(title, category, 1 + n % 3)):
         base = f"{seller_id}/{listing_id}/{uuid.uuid4().hex}"
-        for suffix, size in (("full", FULL_SIZE), ("thumb", THUMB_SIZE)):
+        for suffix, data in (("full", photo.full), ("thumb", photo.thumb)):
             http.post(
                 f"/storage/v1/object/{BUCKET}/{base}-{suffix}.webp",
-                content=_webp(img, size),
-                headers={"Content-Type": "image/webp", "x-upsert": "false"},
+                content=data,
+                headers={
+                    "Content-Type": "image/webp",
+                    "Cache-Control": "max-age=31536000",
+                    "x-upsert": "false",
+                },
             ).raise_for_status()
         await db.execute(
             """insert into app.listing_images
@@ -287,21 +293,23 @@ async def _create_listing(db, http, seller_ids, parents, n, row) -> None:
             pos,
             f"{base}-full.webp",
             f"{base}-thumb.webp",
-            *FULL_SIZE,
+            photo.width,
+            photo.height,
         )
     if status != "draft":
         await db.execute("update app.listings set status = 'active' where id = $1", listing_id)
     if status in ("paused", "sold"):
         await db.execute("update app.listings set status = $2 where id = $1", listing_id, status)
     # Backdate publish times so "newest" sorting looks natural. Guard triggers would
-    # reset timestamps, so they are skipped for this one local-only update.
+    # reset timestamps, so they are skipped for this one update.
     async with db.transaction():
         await db.execute("set local session_replication_role = replica")
         await db.execute(
             "update app.listings set published_at = now() - make_interval(hours => $2), "
             "created_at = now() - make_interval(hours => $2) where id = $1",
             listing_id,
-            3 + n * 11,
+            # Listings with real photos are the newest, so they lead the home page.
+            3 + n if _own_photos(title) else 72 + n * 11,
         )
 
 

@@ -1,6 +1,6 @@
 """Demo orders in every state, reviews, disputes, reports, and a demo moderator.
 
-LOCAL ONLY, TEST MODE: called by seed_demo.py after the demo listings exist. Every
+TEST MODE: called by seed_demo.py after the demo listings exist. Every
 step goes through the same database functions the API uses (as the right user, by
 setting the JWT claims), so the ledger, timers, and listing states stay consistent.
 """
@@ -33,11 +33,12 @@ class Demo:
             return await self.db.fetchval(sql, *args)
 
     async def listing(self, seller: int) -> uuid.UUID:
-        """A fresh active listing of this seller, open to every way of buying."""
+        """The seller's oldest active listing, open to every way of buying. Orders hide
+        their listing from the grid, so the newest ones (with real photos) stay visible."""
         listing_id = await self.db.fetchval(
             """select id from app.listings
                where seller_id = $1 and status = 'active' and id <> all($2::uuid[])
-               order by published_at desc limit 1""",
+               order by published_at limit 1""",
             self.sellers[seller],
             self.used,
         )
@@ -197,7 +198,7 @@ async def seed_orders(
             "password": password,
             "email_confirm": True,
             "user_metadata": {"age_confirmed": True},
-            "app_metadata": {"role": "admin"},
+            "app_metadata": {"role": "admin", "demo": True},
         },
     )
     res.raise_for_status()
@@ -211,9 +212,24 @@ async def seed_orders(
 
 async def settle_demo_money(db: asyncpg.Connection, ids: list[uuid.UUID]) -> None:
     """Account deletion refuses open orders and wallet balances (SECURITY_PLAN T32).
-    Before re-seeding, close the demo users' open orders and zero their balances
-    with a balanced ledger transaction (superuser, local only)."""
+    Before re-seeding, remove orders between demo users (payments, disputes, and
+    reviews go with them), close any with other accounts, and zero the demo balances
+    with a balanced ledger transaction."""
     async with db.transaction():
+        await db.execute(
+            """delete from app.orders
+               where buyer_id = any($1::uuid[]) and seller_id = any($1::uuid[])""",
+            ids,
+        )
+        await db.execute(
+            """update app.disputes d
+                  set status = 'resolved', outcome = 'refunded', resolved_at = now(),
+                      admin_note = 'Demo reset'
+                 from app.orders o
+                where o.id = d.order_id and d.status <> 'resolved'
+                  and (o.buyer_id = any($1::uuid[]) or o.seller_id = any($1::uuid[]))""",
+            ids,
+        )
         await db.execute(
             """update app.orders set status = 'cancelled', cancelled_at = now()
                where app.order_is_open(status)

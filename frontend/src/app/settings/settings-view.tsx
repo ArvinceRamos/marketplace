@@ -105,7 +105,13 @@ export function SettingsView() {
         </p>
         <SignOutButton variant="secondary" className="self-start" />
       </section>
-      <DeleteAccount username={me.username} onDeleted={() => setDeleted(true)} />
+      {me.is_demo ? (
+        <p className="text-small text-fg-muted">
+          This is a shared demo account, so it can&rsquo;t be deleted.
+        </p>
+      ) : (
+        <DeleteAccount username={me.username} onDeleted={() => setDeleted(true)} />
+      )}
     </div>
   );
 }

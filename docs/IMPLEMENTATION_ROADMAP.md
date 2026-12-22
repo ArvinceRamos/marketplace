@@ -1,6 +1,6 @@
 # Implementation Roadmap
 
-Last updated: 2026-10-14
+Last updated: 2026-12-23
 
 ## Current state
 - Phase 0: done (approved 2026-10-10).
@@ -25,7 +25,8 @@ Last updated: 2026-10-14
 - **Phase 16: done (2026-10-15).** Performance quick wins: GZip on the API, leaner search count, Next.js cache for public data, foreign-key indexes.
 - **Phase 17: done (2026-10-29).** Hosted-site speed: waking screen that reloads by itself, `retry()` fix, one round trip for role + claims, keep-alive guide.
 - Phases 14–15 are committed (23cdaa6); Phase 16 is committed after it. The Claude Design export (`docs/design/claude-design*`) is git-ignored; the bundle `.md` is tracked.
-- **Exact next step:** your call. Check by hand (below), then commit. Before a public launch: KNOWN_LIMITATIONS §1 (privacy contact, GitHub repo + first CI run, someone to watch `/admin`), and check `httpx2` on PyPI (audit A10). Deployment only after you say "Deploy now."
+- **Phase 18: done locally (2026-12-23), on branch `phase-18-demo-ready`.** Safe to share as a public demo.
+- **Exact next step:** say "Deploy now." for the README's Phase 18 release checklist.
 
 ## Machine check (2026-10-10)
 | Tool | Status |
@@ -217,6 +218,19 @@ Found on the live site (2026-10-28): the hosted Supabase project was paused (URL
 - Not done here (needs your action or "Deploy now."): create the uptime monitor; set Vercel's function region to `sin1` if it isn't; apply `fk_indexes` to the hosted DB; push to deploy
 - [x] Next.js 16.4.0 → **16.4.3** (and `eslint-config-next`), approved 2026-10-29: `npm audit` showed a critical advisory for 16.0.0–16.4.0 (RCE in image optimization with SVG and in `use cache` returning typed arrays; Server Actions DoS). After: `npm audit --omit=dev` 0; ESLint; typecheck; Vitest 115/115; `next build`; browser on the built app (home, listing, search, seller) with no new console errors. The 4 remaining `npm audit` findings are dev-only tooling, as before
 
+### Phase 18 — Ready to share as a demo (2026-12-23)
+From the portfolio review of 2026-12-23 (must-fix items). The site was already live and looked like a real marketplace.
+- [x] Next.js 16.4.3 → 16.4.6 (7 moderate advisories); `npm audit --omit=dev` 0
+- [x] Uploads only through the API (T39), migration `20261223000100_demo_hardening.sql`; no new use of the secret key
+- [x] Banner on every page, new home/footer/listing copy, Terms, Privacy, and Safety describe the demo, `noindex`
+- [x] "Try the demo" buttons for buyer, seller, moderator (`NEXT_PUBLIC_DEMO_PASSWORD`); role switching; locked demo accounts (T40); sign-up can be closed (`NEXT_PUBLIC_SIGNUPS=closed`)
+- [x] Demo data: a drawing per category, own photos supported, no real meetup places, guarded `--hosted` mode; a re-seed no longer leaves old disputes in the moderator queue
+- [x] README: live link, screenshots, highlights, diagram, release checklist
+- Checks: see the Phase log
+- [x] Ten listings use real CC0 photos (sources in `backend/scripts/demo_photos/README.md`), approved 2026-12-23; the rest keep drawings
+- Not done: deploying; an automatic reset; a from-scratch migration replay (local data was kept; CI does this)
+- Next (from the review): page titles and link previews, browser tests in CI, newer Node, search and 404 fixes
+
 ### Later
 - Realtime chat; saved searches; notifications; returns/partial refunds; real PH payment provider (needs business registration).
 
@@ -244,3 +258,4 @@ Found on the live site (2026-10-28): the hosted Supabase project was paused (URL
 | 2026-10-13 | 13 | Release checks and polish. No new dependencies. Lighthouse run once via `npx` on a temporary `next start` (port 3200, stopped afterwards). Demo data reloaded; `demo_moderator@demo.test` added. |
 | 2026-10-14 | 14 | Audit fixes. No new dependencies. Local DB reset and demo data reloaded (new demo password, printed by the seed). Found during the phase: the handover code still showed on a disputed meetup (now hidden). |
 | 2026-10-14 | 15 | Page redesign from Claude Design. No new dependencies. A local demo profile's city was changed to Cebu City during the browser check. |
+| 2026-12-23 | 18 | Demo hardening. No new dependencies. Checks: Ruff; pytest 273/273 (run in parallel parts; one connection reset under load, passed on 3 reruns); ESLint; typecheck; Vitest 121/121; `next build` with demo mode on and off; browser: three demo roles and switching between them at 1280 and 375 px; photo upload through the API works, direct upload refused; hosted seeding tested only up to its safety checks. |

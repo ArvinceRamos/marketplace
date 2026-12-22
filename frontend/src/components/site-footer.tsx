@@ -11,7 +11,7 @@ export function SiteFooter() {
     <footer className="border-t border-border bg-surface">
       <div className="container-page flex flex-col gap-3 py-6 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-small text-fg-muted">
-          Marketplace · Real payments and meetups happen outside the app. Checkout is test mode.
+          Marketplace · A portfolio demo. Nothing is for sale, and no real money moves.
         </p>
         <nav aria-label="Site information">
           <ul className="flex flex-wrap gap-x-5 gap-y-1">

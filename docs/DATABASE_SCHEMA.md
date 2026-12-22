@@ -378,6 +378,9 @@ the next read refunds the buyer).
 | admin_actions | admin |
 | reports, listings (all statuses) | admin, in addition to the earlier policies |
 
+Phase 18: `upload_grants` (bucket, path, user_id, created_at) holds short-lived upload approvals; nobody
+can read or write it directly. Storage INSERT needs one for the exact path; UPDATE is not allowed.
+
 ### Roles
 - `app_integrations` (NOLOGIN, no BYPASSRLS): granted to `api_app` with `SET` only; may only
   execute `app.payment_succeeded`, `app.payment_failed`, `app.shipment_event`, and
