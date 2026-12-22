@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { CategoryChips } from "@/components/catalog/category-chips";
 import { ListingGrid, ListingGridSkeleton } from "@/components/catalog/listing-grid";
 import { EmptyState } from "@/components/catalog/empty-state";
+import { ButtonLink } from "@/components/ui/button";
 import { Container, Stack } from "@/components/ui/layout";
 import { TextLink } from "@/components/ui/text-link";
 import { getCategories, searchListings } from "@/lib/catalog";
@@ -14,9 +15,15 @@ export default function Home() {
           <Stack gap={2}>
             <h1 className="text-heading lg:text-display">Buy and sell preloved finds near you</h1>
             <p className="max-w-2xl text-body text-fg-muted">
-              Phones, clothes, furniture, and more from people across the Philippines. Chat with
-              the seller and arrange the meetup or delivery yourselves.
+              A demo of a secondhand marketplace for the Philippines. Browse, chat, make an offer,
+              then follow an order through a simulated payment, delivery, and dispute.
             </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <ButtonLink href="/login">Try a demo account</ButtonLink>
+              <ButtonLink href="/search" variant="secondary">
+                Browse listings
+              </ButtonLink>
+            </div>
           </Stack>
           <Suspense fallback={<div className="h-9 w-full animate-pulse rounded-full bg-ink-100" />}>
             <TopCategories />

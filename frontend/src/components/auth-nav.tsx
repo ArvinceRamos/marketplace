@@ -8,6 +8,7 @@ import { SignOutButton } from "@/components/sign-out-button";
 import { ButtonLink, buttonClasses } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
+import { SIGNUPS_OPEN } from "@/lib/site";
 import { unreadBadge } from "@/lib/social";
 import { usePolling } from "@/lib/use-polling";
 
@@ -27,7 +28,7 @@ export function AuthNav() {
         <ButtonLink href="/login" variant="ghost">
           Log in
         </ButtonLink>
-        <ButtonLink href="/register">Register</ButtonLink>
+        {SIGNUPS_OPEN && <ButtonLink href="/register">Register</ButtonLink>}
       </nav>
     );
   }

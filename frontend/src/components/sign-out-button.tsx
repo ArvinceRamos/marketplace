@@ -14,7 +14,9 @@ export function SignOutButton({
   const router = useRouter();
 
   async function signOut() {
-    await createClient().auth.signOut();
+    // This device only: demo accounts are shared, and signing out everywhere would
+    // log other visitors out too.
+    await createClient().auth.signOut({ scope: "local" });
     router.replace("/login");
     router.refresh();
   }

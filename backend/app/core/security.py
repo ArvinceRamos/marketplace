@@ -93,5 +93,10 @@ async def access_token(
     return creds.credentials
 
 
+def is_demo(claims: Claims) -> bool:
+    """A shared demo account (Phase 18). Signed into the token; users can't set it."""
+    return (claims.get("app_metadata") or {}).get("demo") is True
+
+
 def user_id(claims: Claims) -> uuid.UUID:
     return uuid.UUID(str(claims["sub"]))

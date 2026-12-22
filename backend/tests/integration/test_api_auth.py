@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.core.config import Settings
 from app.main import create_app
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
 
 @pytest.fixture(scope="module")
@@ -136,9 +136,12 @@ def upload(stack, user, path, content_type="image/webp"):
     )
 
 
-def test_upload_into_own_folder(stack, users):
+async def test_upload_into_own_folder_needs_approval(stack, users, db):
     alice = users.create("alice")
-    assert upload(stack, alice, f"{alice.id}/{uuid.uuid4()}.webp").is_success
+    path = f"{alice.id}/{uuid.uuid4()}.webp"
+    assert not upload(stack, alice, path).is_success
+    await db.approve_upload(alice, "listing-images", path)
+    assert upload(stack, alice, path).is_success
 
 
 def test_upload_into_other_users_folder_denied(stack, users):
@@ -146,7 +149,9 @@ def test_upload_into_other_users_folder_denied(stack, users):
     assert not upload(stack, alice, f"{bob.id}/{uuid.uuid4()}.webp").is_success
 
 
-def test_bucket_rejects_non_webp(stack, users):
+async def test_bucket_rejects_non_webp(stack, users, db):
     alice = users.create("alice")
-    res = upload(stack, alice, f"{alice.id}/{uuid.uuid4()}.png", content_type="image/png")
+    path = f"{alice.id}/{uuid.uuid4()}.png"
+    await db.approve_upload(alice, "listing-images", path)
+    res = upload(stack, alice, path, content_type="image/png")
     assert not res.is_success

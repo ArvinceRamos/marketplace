@@ -1,8 +1,13 @@
-"""Fake demo content for local development. All names, items, and prices are invented."""
+"""Fake demo content. All names, items, and prices are invented."""
 
 # (username, display name, city slug, bio)
 SELLERS = [
-    ("ate_carmela", "Carmela Reyes", "quezon-city", "Decluttering our condo. Meetups near Cubao."),
+    (
+        "ate_carmela",
+        "Carmela Reyes",
+        "quezon-city",
+        "Decluttering our condo. Meetups in Quezon City.",
+    ),
     ("migs_gadgets", "Miguel Santos", "makati", "Phones and laptops, tested before selling."),
     ("thrift_ni_joy", "Joy Dizon", "cebu-city", "Preloved clothes and bags. Cebu meetups."),
     ("kuya_ben_parts", "Ben Villanueva", "davao-city", "Motorcycle parts and gear."),
@@ -24,7 +29,7 @@ LISTINGS = [
         "makati",
         True,
         False,
-        "Greenbelt, weekdays after 6pm",
+        "Weekdays after 6pm",
         "active",
         "Battery health 87%. No dents, always in a case. Complete box with cable.",
     ),
@@ -44,7 +49,7 @@ LISTINGS = [
     (
         1,
         "mobile-phones",
-        "Redmi Note 12 Pro 256GB",
+        "Android phone 256GB, black",
         8500,
         "well_used",
         "makati",
@@ -70,7 +75,7 @@ LISTINGS = [
     (
         1,
         "laptops",
-        "MacBook Air M1 8GB 256GB",
+        "13-inch laptop, 8GB RAM, 256GB SSD",
         32000,
         "like_new",
         "makati",
@@ -78,7 +83,7 @@ LISTINGS = [
         False,
         None,
         "active",
-        "Battery cycle count 112. With charger.",
+        "Battery cycle count 112. Light marks near the trackpad. With charger.",
     ),
     (
         1,
@@ -91,12 +96,12 @@ LISTINGS = [
         True,
         None,
         "sold",
-        "With folio case. Sold to a buyer from BGC, thanks!",
+        "With folio case.",
     ),
     (
         1,
         "audio",
-        "Sony WH-1000XM4 Headphones",
+        "Wireless over-ear headphones, black",
         9800,
         "lightly_used",
         "makati",
@@ -174,7 +179,7 @@ LISTINGS = [
     (
         0,
         "decor",
-        "Set of 3 snake plants in pots",
+        "Set of potted succulents",
         600,
         "brand_new",
         "quezon-city",
@@ -182,7 +187,7 @@ LISTINGS = [
         False,
         None,
         "active",
-        "Healthy and easy to care for. Pots included.",
+        "Three succulents in wooden block pots. Healthy and easy to care for.",
     ),
     (
         0,
@@ -260,12 +265,12 @@ LISTINGS = [
         True,
         None,
         "active",
-        "Classic blue. Fits true to size.",
+        "Light wash, fits true to size. The donut pin is included.",
     ),
     (
         2,
         "bags",
-        "Leather tote bag, tan",
+        "Leather satchel, brown",
         1200,
         "lightly_used",
         "cebu-city",
@@ -273,7 +278,7 @@ LISTINGS = [
         True,
         None,
         "active",
-        "Genuine leather. Small scuff on one corner.",
+        "Genuine leather with a shoulder strap. Worn-in look, all buckles work.",
     ),
     (
         2,
@@ -299,7 +304,7 @@ LISTINGS = [
         True,
         None,
         "active",
-        "Cleaned and deodorized. Laces replaced.",
+        "Canvas with small sparkle details. Cleaned, laces replaced.",
     ),
     (
         2,
@@ -388,7 +393,7 @@ LISTINGS = [
         "pasig",
         True,
         False,
-        "Pick-up near Kapitolyo",
+        "Pick-up only",
         "active",
         "Reclines fully. Canopy and basket included. Cleaned.",
     ),
@@ -460,7 +465,7 @@ LISTINGS = [
     (
         5,
         "books",
-        "Assorted Filipino novels, set of 5",
+        "Assorted hardcover books, set of 4",
         900,
         "lightly_used",
         "baguio",
@@ -603,15 +608,15 @@ LISTINGS = [
     (
         7,
         "sports",
-        "Mountain bike 27.5, size M",
+        "Road bike, size M",
         9500,
         "lightly_used",
         "iloilo-city",
         True,
         False,
-        "Test ride at Iloilo Esplanade",
+        "Test ride welcome",
         "active",
-        "Hydraulic brakes. Recently tuned up.",
+        "Drop handlebars. Recently tuned up, new brake pads.",
     ),
     (
         7,

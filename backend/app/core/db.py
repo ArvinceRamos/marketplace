@@ -74,6 +74,12 @@ async def integration_transaction(
         yield conn
 
 
+async def as_caller(request: Request, claims: Claims, step) -> None:
+    """Run `step(conn)` in its own transaction that commits before we go on."""
+    async with user_transaction(request.app.state.engine, claims) as conn:
+        await step(conn)
+
+
 async def _db(
     request: Request, claims: Annotated[Claims | None, Depends(optional_claims)]
 ) -> AsyncIterator[AsyncConnection]:

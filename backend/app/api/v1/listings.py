@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, UploadFile, status
 
-from app.core.db import UserDb
+from app.core.db import UserDb, as_caller
 from app.core.errors import AppError
 from app.core.ratelimit import RateLimiter, per_user
 from app.core.security import Claims, access_token, require_claims, user_id
@@ -18,7 +18,7 @@ from app.schemas.listings import ImageOrder, ListingCreate, ListingUpdate, Statu
 from app.services import catalog, listings
 from app.services.catalog import Urls
 from app.services.images import MAX_UPLOAD_BYTES, ImageRejected
-from app.services.storage import LISTING_BUCKET, Storage
+from app.services.storage import LISTING_BUCKET, Storage, approve_uploads
 
 router = APIRouter(tags=["selling"])
 
@@ -127,9 +127,13 @@ async def add_images(
         if len(data) > MAX_UPLOAD_BYTES:
             raise AppError(413, "file_too_large", "Each photo must be 8 MB or smaller.")
         uploads.append(data)
+
+    async def approve(bucket: str, paths: list[str]) -> None:
+        await as_caller(request, claims, lambda conn: approve_uploads(conn, bucket, paths))
+
     try:
         await listings.add_photos(
-            db, _storage(request), token, user_id(claims), listing_id, uploads
+            db, _storage(request), approve, token, user_id(claims), listing_id, uploads
         )
     except ImageRejected as exc:
         raise AppError(422, exc.code, exc.message) from exc

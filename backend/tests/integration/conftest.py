@@ -189,6 +189,16 @@ class Users:
                              and (buyer_id = any($1::uuid[]) or seller_id = any($1::uuid[]))""",
                         ids,
                     )
+                    # Otherwise the moderator queue fills up with cancelled test orders.
+                    await conn.execute(
+                        """update app.disputes d
+                              set status = 'resolved', outcome = 'refunded', resolved_at = now()
+                             from app.orders o
+                            where o.id = d.order_id and d.status <> 'resolved'
+                              and (o.buyer_id = any($1::uuid[])
+                                   or o.seller_id = any($1::uuid[]))""",
+                        ids,
+                    )
                     await conn.execute(
                         """with b as (
                              select user_id, sum(amount_centavos) as bal, gen_random_uuid() as txn
@@ -245,6 +255,10 @@ class Db:
                 return await conn.fetch(sql, *args)
         finally:
             await conn.close()
+
+    async def approve_upload(self, user: User, bucket: str, path: str) -> None:
+        """What the API does before it uploads a file (SECURITY_PLAN T39)."""
+        await self.as_user(user, "select app.approve_uploads($1, $2::text[])", bucket, [path])
 
     async def raw_app(self, sql: str) -> list[asyncpg.Record]:
         """As api_app WITHOUT switching role (must always fail on app tables)."""

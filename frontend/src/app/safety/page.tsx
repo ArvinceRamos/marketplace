@@ -11,9 +11,10 @@ export const metadata: Metadata = {
 export default function SafetyPage() {
   return (
     <Page title="Safety tips" width="prose">
-      <InfoIntro updated="13 October 2026">
-        Marketplace connects buyers and sellers. We do not handle real payments or deliveries, and
-        we cannot get your money back. These tips help you stay safe.
+      <InfoIntro updated="23 December 2026">
+        This site is a portfolio demo: nothing on it is for sale, so never pay or meet anyone because
+        of a listing here. The tips below are what a real marketplace would tell its users, and they
+        are good advice on any of them.
       </InfoIntro>
 
       <InfoSection id="payments" title="Payments happen outside the app">

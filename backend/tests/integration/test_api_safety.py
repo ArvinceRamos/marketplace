@@ -224,6 +224,7 @@ async def test_delete_account_removes_files_then_user(api, db, users, stack):
         files=[("files", ("a.jpg", _jpeg(), "image/jpeg"))],
     )
     assert up.status_code == 200, up.text
+    await db.approve_upload(seller, "avatars", f"{seller.id}/avatar.webp")
     avatar = httpx2.post(
         f"{stack.api_url}/storage/v1/object/avatars/{seller.id}/avatar.webp",
         headers={
@@ -260,6 +261,7 @@ async def test_delete_account_removes_files_then_user(api, db, users, stack):
 async def test_delete_account_without_secret_key_removes_nothing(db, users, stack):
     user = users.create("keeper")
     name = await username(db, user)
+    await db.approve_upload(user, "avatars", f"{user.id}/a.webp")
     put = httpx2.post(
         f"{stack.api_url}/storage/v1/object/avatars/{user.id}/a.webp",
         headers={

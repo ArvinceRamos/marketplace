@@ -9,22 +9,29 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.services.images import process_avatar
-from app.services.storage import AVATAR_BUCKET, Storage
+from app.services.storage import AVATAR_BUCKET, Approve, Storage, finish_uploads, new_name
 
 _CURRENT = text("select avatar_path from app.profiles where id = :uid for update")
 _SET = text("update app.profiles set avatar_path = :path where id = :uid")
 
 
 async def replace(
-    db: AsyncConnection, storage: Storage, token: str, uid: uuid.UUID, data: bytes
+    db: AsyncConnection,
+    storage: Storage,
+    approve: Approve,
+    token: str,
+    uid: uuid.UUID,
+    data: bytes,
 ) -> str | None:
     """Store a new avatar. Returns the old file to remove after commit."""
     photo = await run_in_threadpool(process_avatar, data)
     old = (await db.execute(_CURRENT, {"uid": uid})).scalar_one_or_none()
-    path = f"{uid}/avatar-{uuid.uuid4().hex}.webp"
+    path = f"{new_name(uid, 'avatar-')}.webp"
+    await approve(AVATAR_BUCKET, [path])
     await storage.upload(token, AVATAR_BUCKET, path, photo)
     try:
         await db.execute(_SET, {"uid": uid, "path": path})
+        await finish_uploads(db, AVATAR_BUCKET, [path])
     except Exception:
         await storage.remove(token, AVATAR_BUCKET, [path])
         raise

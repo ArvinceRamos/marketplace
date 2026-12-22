@@ -1,6 +1,6 @@
 # Known Bugs and Limitations
 
-Last updated: 2026-10-13 (Phase 13; Phase 8 list kept and updated). Collected from every phase's "Not done" notes and the Phase 8
+Last updated: 2026-12-23 (Phase 18; before that Phase 13; Phase 8 list kept and updated). Collected from every phase's "Not done" notes and the Phase 8
 checks. Nothing here is hidden from users that they would need to know; items marked **before
 launch** should be fixed or decided before the site is shared publicly.
 
@@ -9,13 +9,16 @@ launch** should be fixed or decided before the site is shared publicly.
 |---|---|---|---|
 | 1 | ~~No moderation tool~~ **Built in Phase 12** (`/admin`). Still needed: someone to actually check the queue | Reports and escalated disputes wait for a person | Give one trusted account the role (`npm run db:admin` locally; SQL on the hosted project) and check `/admin` daily |
 | 7 | **Checkout is test mode only.** MockPay and MockCourier are simulated | Real money needs a licensed PH payment partner (business registration, fees, BSP rules); the ₱0 rule | Keep the "Test mode" labels; a real provider would be a second class behind `app/integrations/` plus its webhook secret |
-| 2 | **No contact address** on `/privacy` for privacy requests and data copies | RA 10173 rights (access, copy, objection) need a way to ask | Add a contact email you control |
-| 3 | **Next.js 16.4.3** is pinned (patched release, upgraded 2026-10-29 in Phase 17) | New framework advisories need a manual upgrade | Run `npm audit --omit=dev` before each deploy; upgrade and rerun all checks |
-| 4 | **Not deployed and CI never ran on GitHub** (no repository yet) | Hosted settings are untested: pooler connection, `api_app` password, CORS origin, CSP origins, `TRUSTED_PROXY_HOPS=1` on Render | Follow the deployment plan after "Deploy now."; first run CI on a private repo |
+| 2 | **Contact address** on `/privacy` is optional since Phase 18: set `NEXT_PUBLIC_CONTACT_EMAIL`; without it the page points to the GitHub project for privacy requests and data copies | RA 10173 rights (access, copy, objection) need a way to ask | Add a contact email you control |
+| 3 | **Next.js 16.4.6** is pinned (patched release, upgraded 2026-12-23 in Phase 18) | New framework advisories need a manual upgrade | Run `npm audit --omit=dev` before each deploy; upgrade and rerun all checks |
+| 4 | ~~Not deployed and CI never ran~~ **Live since October 2026; CI runs on GitHub** | Hosted settings are untested: pooler connection, `api_app` password, CORS origin, CSP origins, `TRUSTED_PROXY_HOPS=1` on Render | Follow the deployment plan after "Deploy now."; first run CI on a private repo |
 | 5 | **Google sign-in not configured**; hosted email confirmation planned off (decision A) | Fake emails possible; password reset limited to 2 emails/hour | Decide on custom SMTP or Google sign-in before inviting many people |
 | 6 | **Free-tier ceilings** (FREE_TIER_LIMITATIONS): 1 GB photos, 5 GB Supabase egress, 5 GB Render bandwidth, sleeping API, no backups | The site can stop or lose data with no warning to users | Keep it a small, non-commercial group; manual `supabase db dump` before risky changes |
 
 ## 2. Known limits (accepted for now)
+- **Demo accounts are shared** (Phase 18): visitors see each other's changes until the reset script
+  runs, and it is run by hand. Timers also move on (a delivered order completes after 2 days), so
+  reset before sending the link to someone.
 - **Rate limits live in memory**: they reset when the API restarts or sleeps (single Render
   instance). Supabase Auth has its own limits for sign-up and login.
 - **API cold start**: the first visit after 15 idle minutes waits about a minute; pages show a

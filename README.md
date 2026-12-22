@@ -1,12 +1,42 @@
-# Marketplace (working name)
+# Marketplace
 
-An original, free-to-run classifieds marketplace for the Philippines. People list new or
-secondhand items, chat, make offers, and arrange the deal themselves. It is inspired by the
-public features of Carousell PH, but it uses none of Carousell's code, branding, or content.
+A full-stack demo of a secondhand marketplace for the Philippines: listings, search, chat, offers,
+and a complete order flow with simulated payments, delivery, disputes, and moderation.
 
-Status: **Phases 1–13 done locally** — browsing, selling, chat and offers, safety tools, and a
-**test-mode checkout** (simulated payments, shipping, disputes, wallet) with a moderator area.
-Not deployed. Nothing in this app moves real money.
+**[Open the live demo](https://marketplace-rust-six.vercel.app)** · choose "Try a demo account" to
+enter as a buyer, seller, or moderator, with no sign-up.
+
+> This is a portfolio project, not a business. Nothing is for sale, the people and items are
+> fictional, and no real money moves. It is inspired by the public features of Carousell PH, but
+> uses none of its code, branding, or content.
+
+| Home | An order waiting for the buyer |
+|---|---|
+| ![Home page with the demo banner and recent listings](docs/screenshots/home.jpg) | ![Order page with delivery tracking and the option to report a problem](docs/screenshots/order.jpg) |
+
+## What to look at
+- **Money that can't go missing.** Payments, refunds, and payouts are written to an append-only
+  ledger where every transaction must add up to zero. The database enforces it, not just the API
+  ([migration](supabase/migrations/20261013000500_orders_payments.sql)).
+- **One item, one buyer.** Two people pressing Buy at the same moment: row locks and a unique index
+  let exactly one through.
+- **Payment events like a real provider's.** MockPay and MockCourier send signed webhooks; forged,
+  late, and repeated events are refused or ignored ([code](backend/app/integrations/)).
+- **Two walls for access.** The API checks permissions, and Postgres row-level security checks them
+  again. The API's own database role can't bypass it ([how](backend/app/core/db.py)).
+- **Photos are never trusted.** Each one is re-encoded without GPS data, and Storage accepts only
+  files the API approved moments before ([rule](supabase/migrations/20261223000100_demo_hardening.sql)).
+
+## How it fits together
+```mermaid
+flowchart LR
+  B[Browser] --> N[Next.js on Vercel]
+  B --> A[FastAPI on Render]
+  N --> A
+  B -- sign-in --> S[Supabase Auth]
+  A -- as the signed-in user, RLS on --> P[(Supabase Postgres)]
+  A -- checked photos --> F[Supabase Storage]
+```
 
 Stack: Next.js 16 (App Router, TypeScript, Tailwind) · FastAPI (Python 3.13, Pydantic) ·
 Supabase (Postgres, Auth, Storage, RLS) · Docker (API only) · GitHub Actions.
@@ -132,10 +162,42 @@ placeholder photos (simple drawn shapes, no real product photos), run after a re
 ```bash
 npm run db:demo
 ```
-It only runs against localhost and can be re-run (it replaces the previous demo data). Demo sellers
-log in as `<username>@demo.test`; the script prints their local-only password. It also creates
+It can be re-run: it replaces the previous `@demo.test` accounts and everything they made, and
+touches no other account. Demo users log in as `<username>@demo.test`; the script prints the
+password. To use your own photos, see [demo_photos](backend/scripts/demo_photos/README.md). It also creates
 13 demo orders in every state (unpaid, paid, shipped, delivered, completed with reviews, cancelled,
 disputed, refunded, COD, a seller report on a paid meetup), 2 open reports, and a moderator: `demo_moderator@demo.test` (same password).
+
+For the one-click demo buttons on the login page, pick the password yourself and give the frontend
+the same one (`frontend/.env.local`, then restart it):
+```powershell
+$env:DEMO_PASSWORD = "try-the-demo"; npm run db:demo
+```
+```
+NEXT_PUBLIC_DEMO_PASSWORD=try-the-demo
+```
+
+### Demo data on the hosted site
+The demo accounts are shared, so visitors change things. Run this to reset them (about 2 minutes,
+during which the demo accounts are missing). It needs the project named on the command line and
+refuses if the addresses don't match it. Set the values in the terminal only; never save them in a file
+in this repo.
+```powershell
+$env:DEMO_API_URL = "https://<ref>.supabase.co"
+$env:DEMO_SECRET_KEY = "<secret key>"
+$env:DEMO_ADMIN_DSN = "<session pooler connection string for the postgres user>"
+$env:DEMO_PASSWORD = "<same as NEXT_PUBLIC_DEMO_PASSWORD on Vercel>"
+npm run db:demo -- --hosted <ref>
+```
+
+### Release checklist for Phase 18
+Order matters: the old API can't upload photos once the migration is in, and the new API needs it.
+1. Apply the missing migrations to the hosted database (`fk_indexes`, `demo_hardening`).
+2. Render: keep `DEMO_TOOLS_ENABLED=true`. Vercel: set `NEXT_PUBLIC_DEMO_PASSWORD`,
+   `NEXT_PUBLIC_SIGNUPS=closed`, and optionally `NEXT_PUBLIC_CONTACT_EMAIL`.
+3. Merge to `main` (Vercel and Render deploy from it).
+4. Supabase dashboard → Authentication → turn off new sign-ups. The hidden button alone isn't a lock.
+5. Load the demo data (above), then try the three demo buttons on the live site.
 
 ## Test-mode checkout (simulated payments)
 Design: [Transactions design](docs/TRANSACTIONS_DESIGN.md) · research:

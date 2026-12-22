@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { InfoIntro, InfoList, InfoSection, InfoText } from "@/components/info-page";
 import { Page } from "@/components/ui/layout";
 import { TextLink } from "@/components/ui/text-link";
+import { CONTACT_EMAIL, REPO_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Privacy notice · Marketplace",
@@ -11,8 +12,10 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <Page title="Privacy notice" width="prose">
-      <InfoIntro updated="13 October 2026">
-        This notice explains what we collect and why, in plain language. We follow the Philippine
+      <InfoIntro updated="23 December 2026">
+        Marketplace is a portfolio demo run by one developer, not a business. The demo accounts and
+        their listings are fictional and shared by every visitor, so please don&apos;t type personal
+        data into them. This notice explains what we collect and why, in plain language. We follow the Philippine
         Data Privacy Act of 2012 (Republic Act No. 10173). This page is not legal advice.
       </InfoIntro>
 
@@ -105,9 +108,18 @@ export default function PrivacyPage() {
 
       <InfoSection id="changes" title="Changes and questions">
         <InfoText>
-          Marketplace is a non-commercial project in development. If this notice changes, we will
-          update the date at the top. A contact address for privacy questions will be added here
-          before public launch.
+          If this notice changes, we will update the date at the top. For privacy questions, or a copy
+          of your data,{" "}
+          {CONTACT_EMAIL ? (
+            <>
+              email <TextLink href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</TextLink>.
+            </>
+          ) : (
+            <>
+              contact the developer through the <TextLink href={REPO_URL}>project page</TextLink>.
+              Don&apos;t post personal data there; it is public.
+            </>
+          )}
         </InfoText>
       </InfoSection>
     </Page>

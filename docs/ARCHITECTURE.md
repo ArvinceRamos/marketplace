@@ -182,6 +182,7 @@ flowchart LR
 - **Why our own thumbnails:** Supabase image transformations are Pro-plan only, and Vercel's free
   image optimization allows 5,000 transformations a month. So we create `thumb` and `full` sizes
   once at upload and serve them as static files.
+- Uploads need an approval for the exact path, made by the API seconds before (SECURITY_PLAN T39).
 - Bucket `listing-images` is **public-read** (listing photos are public anyway). Writes require a
   token whose user ID matches the first folder of the path (`<user_id>/<listing_id>/<file>.webp`).
 - Bucket rules: only `image/webp`, max 2 MB per stored file.

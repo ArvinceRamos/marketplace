@@ -13,4 +13,6 @@ export type Me = {
   restricted: boolean;
   /** From the signed token; for showing the Admin link only (the API checks again). */
   is_admin: boolean;
+  /** A shared demo account: its login, username, and account can't be changed. */
+  is_demo: boolean;
 };

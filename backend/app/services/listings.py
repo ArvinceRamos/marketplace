@@ -19,7 +19,7 @@ from app.schemas.listings import ListingCreate, ListingUpdate
 from app.services.catalog import CARD_COLUMNS, CARD_FROM, Urls, card_from_row
 from app.services.images import process_image
 from app.services.safety import ensure_not_restricted
-from app.services.storage import LISTING_BUCKET, Storage
+from app.services.storage import LISTING_BUCKET, Approve, Storage, finish_uploads, new_name
 
 MAX_PHOTOS = 8
 
@@ -305,6 +305,7 @@ async def _repack_positions(db: AsyncConnection, listing_id: uuid.UUID) -> None:
 async def add_photos(
     db: AsyncConnection,
     storage: Storage,
+    approve: Approve,
     token: str,
     uid: uuid.UUID,
     listing_id: uuid.UUID,
@@ -322,11 +323,16 @@ async def add_photos(
     # Check and convert every file before uploading any, so one bad file stores nothing.
     processed = [await run_in_threadpool(process_image, data) for data in uploads]
 
+    bases = [new_name(f"{uid}/{listing_id}") for _ in processed]
+    names = [(f"{base}-full.webp", f"{base}-thumb.webp") for base in bases]
+    every_path = [path for pair in names for path in pair]
+    await approve(LISTING_BUCKET, every_path)
+
     uploaded: list[str] = []
     try:
-        for offset, photo in enumerate(processed):
-            base = f"{uid}/{listing_id}/{uuid.uuid4().hex}"
-            full_path, thumb_path = f"{base}-full.webp", f"{base}-thumb.webp"
+        for offset, (photo, (full_path, thumb_path)) in enumerate(
+            zip(processed, names, strict=True)
+        ):
             await storage.upload(token, LISTING_BUCKET, full_path, photo.full)
             uploaded.append(full_path)
             await storage.upload(token, LISTING_BUCKET, thumb_path, photo.thumb)
@@ -346,6 +352,7 @@ async def add_photos(
                     "height": photo.height,
                 },
             )
+        await finish_uploads(db, LISTING_BUCKET, every_path)
     except Exception:
         # The transaction will roll back; do not leave orphan files behind.
         await storage.remove(token, LISTING_BUCKET, uploaded)

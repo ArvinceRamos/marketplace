@@ -34,6 +34,7 @@ class MeResponse(BaseModel):
     created_at: datetime
     restricted: bool = False  # set by a moderator; blocks new listings, chats, offers, orders
     is_admin: bool = False  # from the verified token's app_metadata (display only)
+    is_demo: bool = False  # a shared demo account: login, username, and account are fixed
 
 
 class MeUpdate(BaseModel):
