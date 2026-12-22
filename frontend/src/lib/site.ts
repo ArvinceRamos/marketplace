@@ -30,7 +30,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
   {
     role: "Seller",
     email: "thrift_ni_joy@demo.test",
-    about: "Listings, a paid order to ship, an open dispute",
+    about: "An order request to accept, a paid order to ship, an open dispute",
     home: "/orders?role=selling",
   },
   {

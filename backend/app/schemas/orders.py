@@ -26,6 +26,7 @@ class OrderPayment(StrEnum):
 
 class OrderStatus(StrEnum):
     pending_payment = "pending_payment"
+    requested = "requested"  # the seller has 24 hours to accept (paid already if online)
     confirmed = "confirmed"
     shipped = "shipped"
     delivered = "delivered"
@@ -33,9 +34,6 @@ class OrderStatus(StrEnum):
     cancelled = "cancelled"
     disputed = "disputed"
     refunded = "refunded"
-
-
-OPEN_STATUSES = ("pending_payment", "confirmed", "shipped", "delivered", "disputed")
 
 
 class OrderRole(StrEnum):
@@ -139,6 +137,8 @@ class CheckoutOptions(BaseModel):
     # Payment methods allowed for each deal method; a missing key = not offered.
     payment_methods: dict[Fulfilment, list[OrderPayment]]
     couriers: list[CourierOption]
+    # Cash and COD are left out: too many accepted orders fell through (T42).
+    cash_paused: bool
 
 
 class OrderSummary(BaseModel):
@@ -196,6 +196,16 @@ class Dispute(BaseModel):
     resolved_at: datetime | None
 
 
+class BuyerRecord(BaseModel):
+    """Shown to the seller while they decide on a request."""
+
+    rating_average: float | None
+    rating_count: int
+    completed_orders: int
+    backed_out: int  # cancelled or didn't come, after a seller had accepted
+    member_since: datetime
+
+
 class OrderDetail(OrderSummary):
     courier: Courier | None
     item_price_centavos: int
@@ -205,16 +215,20 @@ class OrderDetail(OrderSummary):
     cancel_reason: str | None
     payment_status: str | None  # latest MockPay session, if any
     paid_at: datetime | None
+    accepted_at: datetime | None
     shipped_at: datetime | None
     delivered_at: datetime | None
     completed_at: datetime | None
     cancelled_at: datetime | None
     refunded_at: datetime | None
     payment_due_at: datetime | None
+    accept_by: datetime | None
     ship_by: datetime | None
     meet_by: datetime | None
     confirm_by: datetime | None
-    handover_code: str | None  # buyer only, open meetup orders
+    handover_code: str | None  # buyer only, accepted meetup orders
+    buyer_record: BuyerRecord | None  # seller only, while the request waits
+    conversation_id: uuid.UUID | None
     shipment: Shipment | None
     my_review: OrderReview | None
     their_review: OrderReview | None  # only once reviews are public (double-blind)

@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useLayoutEffect, useState } from "react";
+import { BuyerRecordCard } from "@/components/orders/buyer-record-card";
 import { DisputePanel } from "@/components/orders/dispute-panel";
 import { HandoverForm } from "@/components/orders/handover-form";
 import { ReviewForm } from "@/components/orders/review-form";
@@ -20,10 +21,10 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import {
   FULFILMENT_LABELS,
   ORDER_PAYMENT_LABELS,
-  ORDER_STATUS_LABELS,
   currentDeadline,
   formatMoney,
   nextStep,
+  orderStatusLabel,
   type OrderDetail,
   type OrderReview,
 } from "@/lib/orders";
@@ -32,11 +33,11 @@ import { usePolling } from "@/lib/use-polling";
 
 const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
-const OPEN = new Set(["pending_payment", "confirmed", "shipped", "delivered", "disputed"]);
+const OPEN = new Set(["pending_payment", "requested", "confirmed", "shipped", "delivered", "disputed"]);
 
 /** Actions that are one POST, optionally after a confirmation. */
 type SimpleAction = {
-  label: string;
+  label: string | ((o: OrderDetail) => string);
   url: (id: string) => string;
   variant?: ButtonVariant;
   demo?: boolean;
@@ -45,6 +46,43 @@ type SimpleAction = {
 };
 
 export const SIMPLE_ACTIONS: Record<string, SimpleAction> = {
+  accept: {
+    label: "Accept",
+    url: (id) => `/orders/${id}/accept`,
+    confirm: (o) => ({
+      title: "Accept this order?",
+      body:
+        o.payment_method === "online"
+          ? "You agree to sell to this buyer. Their payment is held until they get the item."
+          : "The item is reserved for this buyer and leaves the listings. Other requests for it are declined.",
+      action: "Accept",
+    }),
+  },
+  decline: {
+    label: "Decline",
+    url: (id) => `/orders/${id}/decline`,
+    variant: "secondary",
+    confirm: (o) => ({
+      title: "Decline this order?",
+      body:
+        o.payment_method === "online"
+          ? `The buyer gets ${formatMoney(o.total_centavos)} back and your item goes back on sale.`
+          : "The buyer is told. Your item stays on sale.",
+      action: "Decline",
+      variant: "danger",
+    }),
+  },
+  no_show: {
+    label: "Buyer didn’t come",
+    url: (id) => `/orders/${id}/no-show`,
+    variant: "secondary",
+    confirm: () => ({
+      title: "The buyer didn’t come?",
+      body: "This cancels the order, puts your item back on sale, and counts against the buyer.",
+      action: "Yes, they didn’t come",
+      variant: "danger",
+    }),
+  },
   ship: {
     label: "Mark as shipped",
     url: (id) => `/orders/${id}/ship`,
@@ -112,15 +150,37 @@ export const SIMPLE_ACTIONS: Record<string, SimpleAction> = {
     }),
   },
   cancel: {
-    label: "Cancel order",
+    label: (o) => (o.status === "requested" ? "Cancel request" : "Cancel order"),
     url: (id) => `/orders/${id}/cancel`,
     variant: "secondary",
-    confirm: () => ({
-      title: "Cancel this order?",
-      body: "The item goes back on sale. If the order was paid, the buyer gets the full amount back.",
-      action: "Cancel order",
-      variant: "danger",
-    }),
+    confirm: (o) => {
+      if (o.status === "requested")
+        return {
+          title: "Cancel your request?",
+          body:
+            o.payment_method === "online"
+              ? "You get the full amount back and the item goes back on sale."
+              : "The seller is told. You can ask again later if the item is still on sale.",
+          action: "Cancel request",
+          variant: "danger",
+        };
+      const backsOut =
+        o.role === "buying" && o.status === "confirmed" && o.payment_method !== "online";
+      return {
+        title: "Cancel this order?",
+        body: backsOut
+          ? "The seller already accepted. Backing out on 3 different sellers in 30 days pauses cash and COD for you."
+          : "If the order was paid, the buyer gets the full amount back.",
+        action: "Cancel order",
+        variant: "danger",
+      };
+    },
+  },
+  demo_accept: {
+    label: "Accept as seller (demo)",
+    url: (id) => `/demo/orders/${id}/accept`,
+    variant: "secondary",
+    demo: true,
   },
   advance_tracking: {
     label: "Advance tracking",
@@ -251,7 +311,9 @@ export function OrderView({ id }: { id: string }) {
           ? "Working…"
           : a === "dispute_withdraw" && order.dispute?.opened_by === "seller"
             ? "I have the item"
-            : spec.label}
+            : typeof spec.label === "function"
+              ? spec.label(order)
+              : spec.label}
       </Button>
     );
   };
@@ -293,7 +355,7 @@ export function OrderView({ id }: { id: string }) {
       </div>
 
       <section aria-live="polite" className="flex flex-col gap-2 rounded-md bg-accent-soft p-4">
-        <p className="text-small font-semibold">{ORDER_STATUS_LABELS[order.status]}</p>
+        <p className="text-small font-semibold">{orderStatusLabel(order)}</p>
         <p className="text-small">{nextStep(order)}</p>
         {deadline && (
           <p className="text-caption text-fg-muted">
@@ -301,6 +363,8 @@ export function OrderView({ id }: { id: string }) {
           </p>
         )}
       </section>
+
+      {order.buyer_record && <BuyerRecordCard record={order.buyer_record} name={other} />}
 
       {order.handover_code && (
         <section className="flex flex-col gap-1 rounded-md border border-border p-4">
@@ -322,7 +386,7 @@ export function OrderView({ id }: { id: string }) {
         <HandoverForm onSubmit={(code) => post("handover", `/orders/${id}/handover`, { code })} />
       )}
 
-      {(order.actions.includes("pay") || main.length > 0) && (
+      {(order.actions.includes("pay") || main.length > 0 || order.conversation_id) && (
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           {order.actions.includes("pay") && (
             <Button onClick={pay} disabled={busy !== null} size="lg">
@@ -330,6 +394,11 @@ export function OrderView({ id }: { id: string }) {
             </Button>
           )}
           {main.map(actionButton)}
+          {order.conversation_id && order.other_user && (
+            <ButtonLink href={`/inbox/${order.conversation_id}`} variant="secondary" size="lg">
+              Open chat
+            </ButtonLink>
+          )}
         </div>
       )}
       <FormAlert message={error} />
@@ -347,7 +416,7 @@ export function OrderView({ id }: { id: string }) {
             Test-mode tools
           </h2>
           <p className="text-caption text-fg-muted">
-            Stand-ins for the courier and the clock, so you can try every step without waiting.
+            Stand-ins for the seller, the courier, and the clock, so you can try every step without waiting.
           </p>
           <div className="flex flex-wrap gap-2">{demo.map(actionButton)}</div>
         </section>
@@ -423,6 +492,7 @@ export function OrderView({ id }: { id: string }) {
             [
               ["Placed", order.created_at],
               ["Paid", order.paid_at],
+              ["Accepted", order.accepted_at],
               ["Shipped", order.shipped_at],
               ["Delivered", order.delivered_at],
               ["Completed", order.completed_at],

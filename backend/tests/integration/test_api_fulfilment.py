@@ -15,12 +15,11 @@ from .test_api_orders import (
     FEE,
     PRICE,
     auth,
+    buy,
     code,
     ledger_sum,
     listing_with_options,
     orders_client,
-    pay,
-    place,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
@@ -50,11 +49,9 @@ def balance(api, user) -> int:
 async def shipped_order(api, db, users, payment="online"):
     seller, buyer = users.create("seller"), users.create("buyer")
     listing = await listing_with_options(db, seller)
-    oid = place(api, buyer, listing, fulfilment="delivery", payment=payment, courier="jnt").json()[
+    oid = buy(api, seller, buyer, listing, fulfilment="delivery", payment=payment, courier="jnt")[
         "id"
     ]
-    if payment == "online":
-        pay(api, buyer, oid)
     res = post(api, buyer, oid, "ship")
     assert (res.status_code, code(res)) == (403, "not_seller")
     res = post(api, seller, oid, "ship")
@@ -163,8 +160,7 @@ async def test_shipping_webhook_security(api, db, users):
 async def test_meetup_handover_code(api, db, users):
     seller, buyer = users.create("seller"), users.create("buyer")
     listing = await listing_with_options(db, seller)
-    oid = place(api, buyer, listing).json()["id"]
-    pay(api, buyer, oid)
+    oid = buy(api, seller, buyer, listing)["id"]
     the_code = get(api, buyer, oid)["handover_code"]
     assert get(api, seller, oid)["handover_code"] is None  # T28
     rows = await db.as_user(seller, "select * from app.order_secrets")
@@ -196,7 +192,7 @@ async def test_meetup_handover_code(api, db, users):
 async def test_cash_meetup_completes_without_money(api, db, users):
     seller, buyer = users.create("seller"), users.create("buyer")
     listing = await listing_with_options(db, seller)
-    oid = place(api, buyer, listing, payment="cash").json()["id"]
+    oid = buy(api, seller, buyer, listing, payment="cash")["id"]
     the_code = get(api, buyer, oid)["handover_code"]
     res = post(api, seller, oid, "handover", {"code": the_code})
     assert res.json()["status"] == "completed"
@@ -207,7 +203,7 @@ async def test_cash_meetup_completes_without_money(api, db, users):
 async def test_fast_forward_is_for_participants_only(api, db, users):
     seller, buyer, stranger = users.create("seller"), users.create("buyer"), users.create("x")
     listing = await listing_with_options(db, seller)
-    oid = place(api, buyer, listing, payment="cash").json()["id"]
+    oid = buy(api, seller, buyer, listing, payment="cash")["id"]
     res = api.post(f"{API}/demo/orders/{oid}/fast-forward", headers=auth(stranger))
     assert (res.status_code, code(res)) == (404, "order_not_found")
     # Users can't call the integration function themselves (T29).
@@ -221,7 +217,7 @@ async def test_fast_forward_is_for_participants_only(api, db, users):
 async def test_reviews_are_double_blind(api, db, users):
     seller, buyer, stranger = users.create("seller"), users.create("buyer"), users.create("x")
     listing = await listing_with_options(db, seller)
-    oid = place(api, buyer, listing, payment="cash").json()["id"]
+    oid = buy(api, seller, buyer, listing, payment="cash")["id"]
     res = post(api, buyer, oid, "review", {"rating": 5})
     assert (res.status_code, code(res)) == (409, "cannot_review")  # not completed yet
     the_code = get(api, buyer, oid)["handover_code"]

@@ -9,11 +9,11 @@ from .test_api_orders import (
     FEE,
     PRICE,
     auth,
+    buy,
     code,
     ledger_sum,
     listing_with_options,
     orders_client,
-    pay,
     place,
 )
 
@@ -49,8 +49,7 @@ def username(api, user) -> str:
 async def delivered_order(api, db, users):
     seller, buyer = users.create("seller"), users.create("buyer")
     listing = await listing_with_options(db, seller)
-    oid = place(api, buyer, listing, fulfilment="delivery", courier="jnt").json()["id"]
-    pay(api, buyer, oid)
+    oid = buy(api, seller, buyer, listing, fulfilment="delivery", courier="jnt")["id"]
     assert post(api, seller, f"/orders/{oid}/ship").status_code == 200
     for _ in range(3):
         post(api, seller, f"/mock-courier/orders/{oid}/advance")
@@ -270,8 +269,7 @@ async def test_unanswered_dispute_escalates_and_moderator_refunds(api, db, users
 async def test_buyer_withdraws_and_not_received_rules(api, db, users):
     seller, buyer = users.create("seller"), users.create("buyer")
     listing = await listing_with_options(db, seller)
-    oid = place(api, buyer, listing, fulfilment="delivery", courier="jnt").json()["id"]
-    pay(api, buyer, oid)
+    oid = buy(api, seller, buyer, listing, fulfilment="delivery", courier="jnt")["id"]
     post(api, seller, f"/orders/{oid}/ship")
     res = post(api, buyer, f"/orders/{oid}/dispute", {"reason": "not_as_described"})
     assert (res.status_code, code(res)) == (409, "cannot_dispute")  # not delivered yet
@@ -284,7 +282,7 @@ async def test_buyer_withdraws_and_not_received_rules(api, db, users):
 
     # Cash and COD orders have no buyer protection.
     other = await listing_with_options(db, seller)
-    cod = place(api, buyer, other, fulfilment="delivery", payment="cod", courier="jnt").json()
+    cod = buy(api, seller, buyer, other, fulfilment="delivery", payment="cod", courier="jnt")
     post(api, seller, f"/orders/{cod['id']}/ship")
     res = post(api, buyer, f"/orders/{cod['id']}/dispute", {"reason": "not_received"})
     assert (res.status_code, code(res)) == (409, "cannot_dispute")

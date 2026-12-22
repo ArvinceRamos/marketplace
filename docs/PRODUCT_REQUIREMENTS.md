@@ -117,10 +117,12 @@ Design: `TRANSACTIONS_DESIGN.md`.
 | Ship + fake tracking, handover code, COD remittance, auto timers, demo fast-forward, reviews | 11 | Reviews only after a completed order; double-blind |
 | Disputes, admin moderation (reports, listings, users, disputes, audit log), restricted users | 12 | Admin via `app_metadata.role` |
 | Release checks, demo data for every order state, README test-mode guide | 13 | |
+| Seller accepts or declines each order, buyer record, request limits, no-show reports | 19 | 24 hours to answer |
 
 Business rules added:
 9. Amounts are always computed by the server; a request never carries a price or fee.
-10. One open order per listing; an order reserves the listing.
+10. No order goes ahead until the seller accepts (Phase 19). A listing is reserved when a payment
+    succeeds or the seller accepts a cash/COD request, and one order holds it at a time.
 11. Money held for an online order is released only by the buyer's confirmation, the handover
     code, a timer, or an admin decision; refunds always return the full total.
 12. Every money page shows "Test mode — no real money". The app never asks for card or bank details.

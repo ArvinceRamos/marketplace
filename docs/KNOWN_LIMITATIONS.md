@@ -68,11 +68,11 @@ launch** should be fixed or decided before the site is shared publicly.
 - **Demo photos** are generated shapes (a shirt for every Fashion item, including shoes).
 
 ## 4. Test-mode checkout (Phases 10–12)
-- **Timers are lazy**: unpaid orders (30 min), ship-by (5 days; 3 for COD), meet-by (7 days; 3 for
+- **Timers are lazy**: unpaid orders (30 min), the seller's answer (24 h), ship-by (5 days; 3 for COD), meet-by (7 days; 3 for
   cash), escalated disputes (14 days, then the buyer is refunded), auto-complete
   (2 days after delivery), and the seller's 48 hours on a dispute apply when someone opens the
-  order, the order lists, the wallet, the listing, or the moderator queue. Nothing runs in the
-  background, so an abandoned order can stay "open" in the database until then.
+  order, the order lists, the wallet, the listing, or the moderator queue. The API also applies
+  them every 5 minutes while it is awake (Phase 19). While it sleeps, nothing moves.
 - **Reserved listings are hidden from search** (only `active` items show); the listing page shows
   "Reserved".
 - **No returns, partial refunds, or counter-offers in disputes**: a refund is the full total and the
@@ -80,7 +80,13 @@ launch** should be fixed or decided before the site is shared publicly.
 - **One item per order**; no bundles, no shipping address (couriers are simulated), no delivery
   fee by distance (demo flat rates).
 - **Cash and COD orders have no buyer protection** (no dispute), like the real thing. A buyer can
-  hold at most 3 open cash/COD orders.
+  have at most 3 open orders that cost nothing yet (unpaid, waiting, cash, COD).
+- **Buyer limits are per account** (Phase 19). A person with many accounts gets around them; closed
+  sign-ups are the real stop on the hosted demo. The seller's no-show report is taken at their word,
+  so only reports from 3 different sellers pause cash and COD.
+- **Refusing a COD parcel at the door isn't modelled**, so it doesn't count against the buyer.
+- **The demo buyer is shared**, so other visitors' requests can use up its 3 open orders, or pause
+  its cash and COD. Cancel one, or reset the demo.
 - **No disputes after a meetup**: entering the handover code completes the order. Buyers are told
   to give the code only when they are happy.
 - **The escalated-dispute fallback favours the buyer**: with no moderator decision in 14 days the

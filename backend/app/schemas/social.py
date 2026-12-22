@@ -72,6 +72,7 @@ class Message(BaseModel):
     mine: bool
     created_at: datetime
     offer: Offer | None
+    order_id: uuid.UUID | None = None  # an order note ("Request to buy sent")
 
 
 class MessagePage(BaseModel):

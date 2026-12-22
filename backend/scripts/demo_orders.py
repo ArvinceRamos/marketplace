@@ -75,6 +75,17 @@ class Demo:
             amount,
         )
 
+    async def accept(self, oid: uuid.UUID, seller: uuid.UUID) -> None:
+        await self.as_user(seller, "select app.order_accept($1)", oid)
+
+    async def keep_waiting(self, *orders: uuid.UUID) -> None:
+        """Requests normally expire after 24 hours. Give these 30 days, so there is one
+        to answer whenever somebody opens the demo."""
+        await self.db.execute(
+            "update app.orders set accept_by = now() + interval '30 days' where id = any($1)",
+            list(orders),
+        )
+
     async def ship(self, oid: uuid.UUID, seller: uuid.UUID, steps: int = 0) -> None:
         await self.as_user(seller, "select app.order_ship($1)", oid)
         tracking = await self.db.fetchval(
@@ -102,28 +113,34 @@ async def seed_orders(
     # 1. Waiting for payment (expires 30 minutes after seeding).
     await d.order(0, 1, "meetup")
     # 2. Paid, seller must ship.
-    oid, b, _ = await d.order(1, 2, "delivery", courier="jnt")
+    oid, b, s = await d.order(1, 2, "delivery", courier="jnt")
     await d.pay(oid, b)
+    await d.accept(oid, s)
     # 3. Paid meetup, waiting for the handover code.
-    oid, b, _ = await d.order(2, 3, "meetup")
+    oid, b, s = await d.order(2, 3, "meetup")
     await d.pay(oid, b)
+    await d.accept(oid, s)
     # 4. In transit.
     oid, b, s = await d.order(3, 4, "delivery", courier="lbc")
     await d.pay(oid, b)
+    await d.accept(oid, s)
     await d.ship(oid, s, steps=2)
     # 5. Delivered, buyer has 2 days to confirm.
     oid, b, s = await d.order(4, 5, "delivery", courier="flash")
     await d.pay(oid, b)
+    await d.accept(oid, s)
     await d.ship(oid, s, steps=4)
     # 6. Completed online delivery, both reviewed (public).
     oid, b, s = await d.order(5, 6, "delivery", courier="jnt")
     await d.pay(oid, b)
+    await d.accept(oid, s)
     await d.ship(oid, s, steps=4)
     await d.as_user(b, "select app.order_confirm_received($1)", oid)
     await d.review(oid, b, 5, "Exactly as described and well packed. Salamat!")
     await d.review(oid, s, 5, "Paid fast, smooth transaction.")
     # 7. Completed cash meetup with the handover code, both reviewed.
     oid, b, s = await d.order(6, 7, "meetup", payment="cash")
+    await d.accept(oid, s)
     code = await db.fetchval("select handover_code from app.order_secrets where order_id = $1", oid)
     if await d.as_user(s, "select app.order_handover($1, $2)", oid, code) != "ok":
         raise RuntimeError("demo handover failed")
@@ -131,12 +148,14 @@ async def seed_orders(
     await d.review(oid, s, 5, "On time and friendly.")
     # 8. Paid delivery, cancelled by the buyer before shipping: refunded in full.
     # (A paid meetup can only be cancelled by the seller.)
-    oid, b, _ = await d.order(7, 0, "delivery", courier="jnt")
+    oid, b, s = await d.order(7, 0, "delivery", courier="jnt")
     await d.pay(oid, b)
+    await d.accept(oid, s)
     await d.as_user(b, "select app.order_cancel($1)", oid)
     # 9. Disputed and contested: waiting for a moderator.
     oid, b, s = await d.order(0, 2, "delivery", courier="jnt")
     await d.pay(oid, b)
+    await d.accept(oid, s)
     await d.ship(oid, s, steps=4)
     await d.as_user(
         b,
@@ -153,6 +172,7 @@ async def seed_orders(
     # 10. Disputed and refunded by the seller.
     oid, b, s = await d.order(1, 3, "delivery", courier="lbc")
     await d.pay(oid, b)
+    await d.accept(oid, s)
     await d.ship(oid, s, steps=4)
     await d.as_user(
         b, "select app.dispute_open($1, 'incomplete', $2)", oid, "Parts are missing from the box."
@@ -160,18 +180,36 @@ async def seed_orders(
     await d.as_user(s, "select app.dispute_seller_respond($1, 'refund', $2)", oid, "Sorry!")
     # 11. Cash on delivery, delivered: the courier remitted to the seller.
     oid, b, s = await d.order(2, 4, "delivery", payment="cod", courier="jnt")
+    await d.accept(oid, s)
     await d.ship(oid, s, steps=4)
     # 12. Disputed, waiting for the seller (48 hours).
     oid, b, s = await d.order(3, 5, "delivery", courier="flash")
     await d.pay(oid, b)
+    await d.accept(oid, s)
     await d.ship(oid, s, steps=4)
     await d.as_user(b, "select app.dispute_open($1, 'incomplete', null)", oid)
     # 13. Paid meetup: the seller reports the buyer left with the item without the code.
     oid, b, s = await d.order(4, 6, "meetup")
     await d.pay(oid, b)
+    await d.accept(oid, s)
     await d.as_user(
         s, "select app.dispute_report_buyer($1, $2)", oid, "Buyer took the item and left."
     )
+
+    # 14. Two buyers ask for the same item (cash): the seller picks one. It stays listed.
+    ask, _, _ = await d.order(7, 2, "meetup", payment="cash")
+    other = await d.as_user(
+        sellers[0],
+        "select app.order_create((select listing_id from app.orders where id = $1),"
+        " null, 'meetup', 'cash', null)",
+        ask,
+    )
+    # 15. Paid, waiting for the seller to accept.
+    paid, b, _ = await d.order(5, 2, "delivery", courier="jnt")
+    await d.pay(paid, b)
+    # 16. The demo buyer waits for a seller.
+    mine, _, _ = await d.order(4, 1, "meetup", payment="cash")
+    await d.keep_waiting(ask, other, paid, mine)
 
     # Two open reports for the moderation queue.
     spam = await d.listing(6)
@@ -207,7 +245,7 @@ async def seed_orders(
         uuid.UUID(res.json()["id"]),
         *MODERATOR,
     )
-    print("Created 13 demo orders (every state), 2 reports, and demo_moderator@demo.test.")
+    print("Created 17 demo orders (every state), 2 reports, and demo_moderator@demo.test.")
 
 
 async def settle_demo_money(db: asyncpg.Connection, ids: list[uuid.UUID]) -> None:

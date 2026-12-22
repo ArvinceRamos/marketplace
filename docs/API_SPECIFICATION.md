@@ -1,6 +1,6 @@
 # API Specification
 
-Last updated: 2026-10-13 · Status: built through Phase 8; orders, payments, admin designed in Phase 9. FastAPI also serves live OpenAPI docs at
+Last updated: 2026-10-13 · Status: built through Phase 8; orders, payments, admin designed in Phase 9; seller accept in Phase 19. FastAPI also serves live OpenAPI docs at
 `/docs` (local and non-production only).
 
 Base path: `/api/v1`. JSON in and out, except image upload (multipart).
@@ -204,11 +204,13 @@ Design: `TRANSACTIONS_DESIGN.md`. Bodies never carry amounts; the database compu
 |---|---|---|---|
 | GET | `/listings/{id}/checkout` | 🔒 | `?offer_id=`; allowed fulfilments, payment methods, couriers, shipping fees, item price (accepted offer if given) |
 | POST | `/orders/quote` | 🔒 | `{listing_id, offer_id?, fulfilment, payment_method, courier?}` → amounts; nothing saved |
-| POST | `/orders` | 🔒 | same body → 201 order; listing becomes `reserved`. 409 `listing_unavailable`, `own_listing`, `option_unavailable`, `offer_not_usable`, `too_many_unpaid_orders` (3 open cash/COD orders, Phase 14); 403 `blocked`, `restricted` |
+| POST | `/orders` | 🔒 | same body → 201 order: `requested` (cash, COD) or `pending_payment` (online). The listing stays `active` (Phase 19). 409 `listing_unavailable`, `own_listing`, `option_unavailable`, `offer_not_usable`, `already_ordered`, `too_many_open_orders` (3 unpaid, waiting, cash, or COD orders), `cash_paused`; 403 `blocked`, `restricted` |
 | GET | `/orders` | 🔒 | `?role=buying|selling&state=open|done`, paginated |
-| GET | `/orders/{id}` | 🔒 participant/admin | detail: amounts, status, deadlines, shipment + events, dispute, reviews, `handover_code` (buyer only, while unpaid or confirmed), `actions` (what the caller may do now) |
+| GET | `/orders/{id}` | 🔒 participant/admin | detail: amounts, status, deadlines, shipment + events, dispute, reviews, `handover_code` (buyer only, while `confirmed`), `accept_by`, `accepted_at`, `buyer_record` (seller only, while `requested`: rating, completed purchases, times backed out), `conversation_id`, `actions` (what the caller may do now) |
 | POST | `/orders/{id}/pay` | 🔒 buyer | `pending_payment` → `{checkout_url}` (MockPay) |
-| POST | `/orders/{id}/cancel` | 🔒 | buyer: `pending_payment`/`confirmed`; seller: `confirmed`; refunds if paid. A **paid meetup** in `confirmed` is seller-only: the buyer gets 409 `ask_seller_to_cancel` (Phase 14) |
+| POST | `/orders/{id}/accept` · `/decline` | 🔒 seller | `requested` → `confirmed` (reserves the item and ends the other requests) or `cancelled` (`declined`, refunded if paid). 409 `not_waiting`, `cannot_accept` (blocked or restricted buyer), `listing_unavailable` (Phase 19) |
+| POST | `/orders/{id}/no-show` | 🔒 seller | accepted cash meetup: the buyer didn't come → `cancelled` (`no_show`), counts against the buyer; else 409 `cannot_report` (Phase 19) |
+| POST | `/orders/{id}/cancel` | 🔒 | buyer: `pending_payment`/`requested`/`confirmed`; seller: `confirmed`; refunds if paid. A **paid meetup** in `confirmed` is seller-only: the buyer gets 409 `ask_seller_to_cancel` (Phase 14) |
 | POST | `/orders/{id}/ship` | 🔒 seller | delivery, `confirmed` → `shipped` + fake waybill (Phase 11) |
 | POST | `/orders/{id}/confirm-received` | 🔒 buyer | `shipped`/`delivered` → `completed` (Phase 11) |
 | POST | `/orders/{id}/handover` | 🔒 seller | `{code}` meetup, `confirmed` → `completed`; 422 `wrong_code`; 409 `code_locked` after 5 wrong tries (Phase 11) |
@@ -230,7 +232,8 @@ Webhooks and test-mode tools (public routes have no user; they verify a signatur
 | GET | `/mock-pay/sessions/{ref}` | 🔒 buyer | MockPay page data (demo tools) |
 | POST | `/mock-pay/sessions/{ref}/complete` | 🔒 buyer | `{outcome: success|failure}` → signed webhook (demo tools) |
 | POST | `/mock-courier/orders/{id}/advance` | 🔒 participant | next tracking step → signed webhook (demo tools, Phase 11). Only the buyer may send `delivered` (403 `buyer_confirms_delivery`, Phase 14) |
-| POST | `/demo/orders/{id}/fast-forward` | 🔒 participant | move the current deadline to now (demo tools, Phase 11). Only the waiting side may skip (Phase 14): `confirm_by` buyer only; a paid meetup's `meet_by` seller only; an escalated dispute's 14 days seller only; otherwise 403 `cannot_skip` |
+| POST | `/demo/orders/{id}/accept` | 🔒 buyer | accept for the seller, only when the seller is a shared demo account; else 403 `cannot_accept_for_seller` (demo tools, Phase 19) |
+| POST | `/demo/orders/{id}/fast-forward` | 🔒 participant | move the current deadline to now (demo tools, Phase 11). Only the waiting side may skip (Phase 14): `accept_by` and `confirm_by` buyer only; a paid meetup's `meet_by` seller only; an escalated dispute's 14 days seller only; otherwise 403 `cannot_skip` |
 
 Demo tool routes exist only when `DEMO_TOOLS_ENABLED=true` (otherwise 404).
 

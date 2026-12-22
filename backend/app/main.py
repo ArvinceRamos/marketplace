@@ -1,6 +1,7 @@
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import httpx2
 from fastapi import FastAPI, Request
@@ -18,6 +19,7 @@ from app.core.ratelimit import RateLimiter
 from app.core.security import TokenVerifier
 from app.integrations.mockcourier import MockCourier
 from app.integrations.mockpay import MockPay
+from app.services import sweeper
 from app.services.auth_admin import AuthAdmin
 from app.services.storage import Storage
 
@@ -42,7 +44,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Tests move deadlines by hand and call sweep() themselves.
+        task = None
+        if app.state.engine is not None and settings.environment != "test":
+            task = asyncio.create_task(sweeper.run(app.state.engine))
         yield
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
         await app.state.storage.client.aclose()
         if app.state.engine is not None:
             await app.state.engine.dispose()

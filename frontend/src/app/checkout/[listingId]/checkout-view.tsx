@@ -33,6 +33,7 @@ export function CheckoutView({ listingId, offerId }: { listingId: string; offerI
   const [terms, setTerms] = useState<Omit<OrderTerms, "listing_id"> | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [ordered, setOrdered] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -46,7 +47,12 @@ export function CheckoutView({ listingId, offerId }: { listingId: string; offerI
         setOptions(o);
         setTerms(defaultTerms(o));
       })
-      .catch((e: unknown) => active && setLoadError(errorText(e, "Could not load checkout.")));
+      .catch((e: unknown) => {
+        if (!active) return;
+        // Usually the Back button after placing the order.
+        if (e instanceof ApiError && e.code === "already_ordered") setOrdered(true);
+        else setLoadError(errorText(e, "Could not load checkout."));
+      });
     return () => {
       active = false;
     };
@@ -69,6 +75,14 @@ export function CheckoutView({ listingId, offerId }: { listingId: string; offerI
   // Pages stay mounted when hidden; don't come back to a half-placed order.
   useLayoutEffect(() => () => setPlacing(false), []);
 
+  if (ordered) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p className="text-body">You already have an open order for this item.</p>
+        <ButtonLink href="/orders">Go to your orders</ButtonLink>
+      </div>
+    );
+  }
   if (loadError) {
     return (
       <LoadError
@@ -180,6 +194,12 @@ export function CheckoutView({ listingId, offerId }: { listingId: string; offerI
             hint={ORDER_PAYMENT_HINTS[p]}
           />
         ))}
+        {options.cash_paused && (
+          <p className="text-caption text-fg-muted">
+            Cash and COD are paused for you because several accepted orders fell through in the last
+            30 days.
+          </p>
+        )}
       </fieldset>
 
       <section aria-labelledby="summary-heading" aria-live="polite" className="flex flex-col gap-2 rounded-md border border-border p-4">
@@ -208,18 +228,19 @@ export function CheckoutView({ listingId, offerId }: { listingId: string; offerI
       <div className="flex flex-col gap-2 sm:flex-row-reverse">
         <Button onClick={placeOrder} disabled={!quote || placing} size="lg">
           {placing
-            ? "Placing order…"
+            ? "Sending…"
             : terms.payment_method === "online"
-              ? "Place order and pay"
-              : "Place order"}
+              ? "Continue to payment"
+              : "Send request to seller"}
         </Button>
         <ButtonLink href={`/listing/${listingId}`} variant="secondary" size="lg">
           Back to listing
         </ButtonLink>
       </div>
       <p className="text-caption text-fg-muted">
-        Placing an order reserves the item for you. Online orders not paid within 30 minutes are
-        cancelled.
+        {terms.payment_method === "online"
+          ? "The item stays on sale until you pay. The seller then has 24 hours to accept. If they decline or don’t answer, you get a full refund."
+          : "The seller has 24 hours to accept. The item stays on sale until they do, and you can cancel your request any time before that."}
       </p>
     </div>
   );

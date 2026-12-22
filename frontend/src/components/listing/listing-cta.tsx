@@ -166,7 +166,7 @@ export function ListingCta({ listingId, title, similarHref }: Props) {
         <p className="text-caption text-fg-muted">
           {chatId
             ? "You already have a chat about this item."
-            : "Buy with test-mode checkout, or ask questions and make an offer in the chat."}
+            : "The seller confirms every order. You can also ask questions or make an offer in the chat."}
         </p>
       </div>
     );

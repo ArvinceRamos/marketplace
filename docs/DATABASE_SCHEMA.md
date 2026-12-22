@@ -190,7 +190,8 @@ erDiagram
 ### messages
 - `id bigint generated always as identity` (ordered, compact)
 - `sender_id uuid null references profiles on delete set null`
-- `kind message_kind`, `body text` 1–2,000 chars (for `text`), `offer_id uuid null`
+- `kind message_kind`, `body text` 1–2,000 chars (for `text`), `offer_id uuid null`,
+  `order_id uuid null` (Phase 19: order notes, written by a trigger only)
 - Insert-only. No edits or deletes in MVP (keeps an honest record for reports).
 
 ### offers
@@ -304,7 +305,7 @@ that checks `auth.uid()`, locks the rows it changes (`for update`), and checks t
 ### Enums
 | Type | Values |
 |---|---|
-| `order_status` | `pending_payment`, `confirmed`, `shipped`, `delivered`, `completed`, `cancelled`, `disputed`, `refunded` |
+| `order_status` | `pending_payment`, `requested` (Phase 19: waits for the seller), `confirmed`, `shipped`, `delivered`, `completed`, `cancelled`, `disputed`, `refunded` |
 | `order_fulfilment` | `meetup`, `delivery` |
 | `order_payment` | `online`, `cash`, `cod` |
 | `payment_status` | `pending`, `succeeded`, `failed` |
@@ -320,12 +321,13 @@ that checks `auth.uid()`, locks the rows it changes (`for update`), and checks t
 - `fulfilment`, `payment_method`, `courier null` (same five codes as listings)
 - `item_price_centavos`, `shipping_fee_centavos`, `buyer_fee_centavos`, `total_centavos`
   (check total = sum; all ≥ 0)
-- `status`, `cancel_reason null` (`buyer`, `seller`, `payment_expired`, `not_shipped`, `not_met`)
-- Times: `created_at`, `updated_at`, `paid_at`, `shipped_at`, `delivered_at`, `completed_at`,
-  `cancelled_at`, `refunded_at`; deadlines `payment_due_at`, `ship_by`, `meet_by`, `confirm_by`
+- `status`, `cancel_reason null` (`buyer`, `seller`, `payment_expired`, `not_shipped`, `not_met`;
+  Phase 19: `declined`, `no_answer`, `unavailable`, `no_show`)
+- Times: `created_at`, `updated_at`, `paid_at`, `accepted_at` (Phase 19), `shipped_at`, `delivered_at`, `completed_at`,
+  `cancelled_at`, `refunded_at`; deadlines `payment_due_at`, `accept_by` (Phase 19), `ship_by`, `meet_by`, `confirm_by`
 - Checks: delivery ⇔ courier set; cash ⇒ meetup; COD ⇒ delivery; buyer ≠ seller (on insert)
-- Partial unique index: one open order per listing
-  (`status in ('pending_payment','confirmed','shipped','delivered','disputed')`)
+- Partial unique indexes (Phase 19): one order holds a listing (`confirmed`, `shipped`, `delivered`,
+  `disputed`, or `requested` and paid); one open order per listing and buyer
 - Indexes: `(buyer_id, created_at desc)`, `(seller_id, created_at desc)`, `(status)`
 
 ### order_secrets

@@ -90,6 +90,23 @@ def pay(api, buyer, order_id, outcome="success"):
     return ref, done.json()["result"]
 
 
+def accept(api, seller, order_id):
+    res = api.post(f"{API}/orders/{order_id}/accept", headers=auth(seller))
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def buy(api, seller, buyer, listing, **kw) -> dict:
+    """An order the seller has accepted (paid first when online), as the buyer sees it."""
+    res = place(api, buyer, listing, **kw)
+    assert res.status_code == 201, res.text
+    oid = res.json()["id"]
+    if kw.get("payment", "online") == "online":
+        pay(api, buyer, oid)
+    accept(api, seller, oid)
+    return api.get(f"{API}/orders/{oid}", headers=auth(buyer)).json()
+
+
 def webhook(api, event: dict, secret=None, timestamp=None):
     secret = secret or api.app.state.settings.mockpay_webhook_secret.get_secret_value()
     body = json.dumps(event).encode()
@@ -184,7 +201,7 @@ async def test_accepted_offer_sets_the_price_only_for_its_buyer(api, db, users):
 # --- online order with MockPay -------------------------------------------------------
 
 
-async def test_online_meetup_order_reserves_pays_and_refunds(api, db, users):
+async def test_online_meetup_order_pays_reserves_and_refunds(api, db, users):
     seller, buyer, rival = users.create("seller"), users.create("buyer"), users.create("rival")
     listing = await listing_with_options(db, seller)
 
@@ -196,17 +213,9 @@ async def test_online_meetup_order_reserves_pays_and_refunds(api, db, users):
     assert order["actions"] == ["pay", "cancel", "fast_forward"]  # demo tools on in tests
     oid = order["id"]
 
-    # The listing is reserved: no second order, no seller changes (T26).
+    # An unpaid checkout holds nothing: the item stays on sale (T42).
     view = api.get(f"{API}/listings/{listing}", headers=auth(buyer)).json()
-    assert (view["status"], view["my_open_order_id"]) == ("reserved", oid)
-    res = place(api, rival, listing)
-    assert (res.status_code, code(res)) == (409, "listing_unavailable")
-    res = api.post(
-        f"{API}/listings/{listing}/status", headers=auth(seller), json={"status": "paused"}
-    )
-    assert (res.status_code, code(res)) == (409, "listing_reserved")
-    res = api.delete(f"{API}/listings/{listing}", headers=auth(seller))
-    assert (res.status_code, code(res)) == (409, "listing_reserved")
+    assert (view["status"], view["my_open_order_id"]) == ("active", oid)
 
     # Only the buyer pays, and only they see the MockPay session.
     res = api.post(f"{API}/orders/{oid}/pay", headers=auth(seller))
@@ -222,7 +231,27 @@ async def test_online_meetup_order_reserves_pays_and_refunds(api, db, users):
     assert res.status_code == 404
 
     ref, result = pay(api, buyer, oid)
-    assert result == "confirmed"
+    assert result == "paid"
+
+    # Paid: reserved, so no second order and no seller changes (T26).
+    assert api.get(f"{API}/listings/{listing}").json()["status"] == "reserved"
+    res = place(api, rival, listing)
+    assert (res.status_code, code(res)) == (409, "listing_unavailable")
+    res = api.post(
+        f"{API}/listings/{listing}/status", headers=auth(seller), json={"status": "paused"}
+    )
+    assert (res.status_code, code(res)) == (409, "listing_reserved")
+    res = api.delete(f"{API}/listings/{listing}", headers=auth(seller))
+    assert (res.status_code, code(res)) == (409, "listing_reserved")
+
+    # Nothing is due to the seller, and there is no code, until they accept (T41).
+    waiting = api.get(f"{API}/orders/{oid}", headers=auth(buyer)).json()
+    assert waiting["status"] == "requested" and waiting["accept_by"] and waiting["paid_at"]
+    assert waiting["handover_code"] is None
+    wallet = api.get(f"{API}/me/wallet", headers=auth(seller)).json()
+    assert (wallet["available_centavos"], wallet["pending_centavos"]) == (0, 0)
+    accept(api, seller, oid)
+
     mine = api.get(f"{API}/orders/{oid}", headers=auth(buyer)).json()
     theirs = api.get(f"{API}/orders/{oid}", headers=auth(seller)).json()
     assert mine["status"] == "confirmed" and mine["paid_at"] and mine["meet_by"]
@@ -265,14 +294,14 @@ async def test_cash_and_cod_orders_need_no_payment(api, db, users):
     meet = await listing_with_options(db, seller)
     ship = await listing_with_options(db, seller)
 
-    cash = place(api, buyer, meet, payment="cash").json()
+    cash = buy(api, seller, buyer, meet, payment="cash")
     assert (cash["status"], cash["buyer_fee_centavos"], cash["actions"]) == (
         "confirmed",
         0,
         ["new_code", "cancel", "fast_forward"],
     )
     assert cash["handover_code"] and cash["meet_by"]
-    cod = place(api, buyer, ship, fulfilment="delivery", payment="cod", courier="jnt").json()
+    cod = buy(api, seller, buyer, ship, fulfilment="delivery", payment="cod", courier="jnt")
     assert (cod["status"], cod["courier"], cod["total_centavos"]) == (
         "confirmed",
         "jnt",
@@ -328,7 +357,7 @@ async def test_webhook_security_and_idempotency(api, db, users):
     ref = api.post(f"{API}/orders/{oid}/pay", headers=auth(buyer)).json()["checkout_url"]
     ref = ref.rsplit("/", 1)[-1]
     same = event(event_id=f"evt_{uuid.uuid4().hex}")
-    assert webhook(api, same).json() == {"result": "confirmed"}
+    assert webhook(api, same).json() == {"result": "paid"}
     assert webhook(api, same).json() == {"result": "duplicate"}
     assert webhook(api, event()).json() == {"result": "ignored"}  # session already paid
     assert await ledger_sum(db, uuid.UUID(oid), "escrow") == total
@@ -381,8 +410,7 @@ async def test_missed_deadlines_cancel_and_refund(api, db, users, fulfilment, de
     seller, buyer = users.create("seller"), users.create("buyer")
     listing = await listing_with_options(db, seller)
     courier = "jnt" if fulfilment == "delivery" else None
-    oid = place(api, buyer, listing, fulfilment=fulfilment, courier=courier).json()["id"]
-    pay(api, buyer, oid)
+    oid = buy(api, seller, buyer, listing, fulfilment=fulfilment, courier=courier)["id"]
     await db.admin(
         f"update app.orders set {deadline} = now() - interval '1 minute' where id = $1",  # noqa: S608
         uuid.UUID(oid),
@@ -482,7 +510,7 @@ async def test_ledger_and_orders_are_read_only_for_users(db, users):
 async def test_account_deletion_waits_for_orders_and_balance(api, db, users):
     seller, buyer = users.create("seller"), users.create("buyer")
     listing = await listing_with_options(db, seller)
-    oid = place(api, buyer, listing, payment="cash").json()["id"]
+    oid = buy(api, seller, buyer, listing, payment="cash")["id"]
 
     def delete(user):
         username = api.get(f"{API}/me", headers=auth(user)).json()["username"]

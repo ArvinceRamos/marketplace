@@ -159,9 +159,11 @@ State machine and rules: `TRANSACTIONS_DESIGN.md`. Every step shows "Test mode �
 flowchart LR
   A["/listing/id: Buy"] --> B["/checkout/listingId: meetup or delivery, payment, courier, totals"]
   C["Chat: accepted offer → Buy at ₱X"] --> B
-  B -->|Place order| D{Payment}
-  D -->|Online| E["/pay/mock/ref: Simulate success / failure"] --> F["/orders/id"]
-  D -->|Cash or COD| F
+  B --> D{Payment}
+  D -->|Online| E["/pay/mock/ref: Simulate success / failure"] --> R["/orders/id: seller has 24 h to answer"]
+  D -->|Cash or COD: send request| R
+  R -->|declines or no answer| X[Cancelled, refunded if paid]
+  R -->|accepts| F["/orders/id: confirmed"]
   F -->|seller: Ship| G[Tracking steps] -->|delivered| H[Everything is OK / Report a problem]
   F -->|meetup: buyer shows code, seller enters it| I[Completed]
   H --> I
@@ -169,6 +171,7 @@ flowchart LR
 ```
 - `/orders`: Buying and Selling tabs, open and finished orders. `/orders/[id]`: status timeline,
   amounts, deadlines, the buttons the caller may use now, tracking, handover code (buyer only),
+  the buyer's record (seller only, while a request waits), a link to the chat,
   review form, dispute box.
 - `/wallet`: available and pending balance, history, "Withdraw to Demo bank".
 - Seller page: average rating, number of reviews, recent public reviews.

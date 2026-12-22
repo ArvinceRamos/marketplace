@@ -91,7 +91,8 @@ async def quote(body: OrderTerms, db: UserDb) -> Quote:
 async def create_order(
     body: OrderTerms, request: Request, db: UserDb, claims: UserClaims
 ) -> OrderDetail:
-    """Place an order. The listing is reserved until the order ends."""
+    """Ask to buy. Cash and COD: the seller gets the request at once. Online: pay
+    first. The listing is reserved when the seller accepts or the payment succeeds."""
     return await orders.create(db, user_id(claims), body, _urls(request), _demo(request))
 
 
@@ -136,6 +137,30 @@ async def cancel(
 ) -> OrderDetail:
     """Cancel. A paid order is refunded in full."""
     return await _act("cancel", order_id, request, db, claims)
+
+
+@router.post("/orders/{order_id}/accept", response_model=OrderDetail)
+async def accept(
+    order_id: uuid.UUID, request: Request, db: UserDb, claims: UserClaims
+) -> OrderDetail:
+    """Seller: accept a request. Reserves the item and ends the other requests for it."""
+    return await _act("accept", order_id, request, db, claims)
+
+
+@router.post("/orders/{order_id}/decline", response_model=OrderDetail)
+async def decline(
+    order_id: uuid.UUID, request: Request, db: UserDb, claims: UserClaims
+) -> OrderDetail:
+    """Seller: decline a request. A paid one is refunded in full."""
+    return await _act("decline", order_id, request, db, claims)
+
+
+@router.post("/orders/{order_id}/no-show", response_model=OrderDetail)
+async def no_show(
+    order_id: uuid.UUID, request: Request, db: UserDb, claims: UserClaims
+) -> OrderDetail:
+    """Seller (cash meetup): the buyer didn't come. Cancels and counts against the buyer."""
+    return await _act("no_show", order_id, request, db, claims)
 
 
 @router.post("/orders/{order_id}/ship", response_model=OrderDetail)
@@ -395,5 +420,19 @@ async def fast_forward(
     order_id: uuid.UUID, request: Request, db: UserDb, claims: UserClaims
 ) -> OrderDetail:
     """Skip ahead: the order's current deadline passes now, so its timer applies."""
-    await orders.fast_forward(request.app.state.engine, claims, order_id)
+    await orders.demo_act(request.app.state.engine, claims, order_id, "fast_forward")
+    return await orders.detail(db, user_id(claims), order_id, _urls(request), True)
+
+
+@demo_router.post(
+    "/demo/orders/{order_id}/accept",
+    response_model=OrderDetail,
+    dependencies=[per_user("pay")],
+)
+async def demo_accept(
+    order_id: uuid.UUID, request: Request, db: UserDb, claims: UserClaims
+) -> OrderDetail:
+    """The buyer accepts for the seller, so one person can try the whole flow. Works
+    only when the seller is a shared demo account."""
+    await orders.demo_act(request.app.state.engine, claims, order_id, "accept")
     return await orders.detail(db, user_id(claims), order_id, _urls(request), True)
