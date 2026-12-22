@@ -1,15 +1,15 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { FormAlert, TextField } from "@/components/ui/field";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { openAfterLogin } from "@/lib/open-after-login";
 import { safeNext } from "@/lib/safe-next";
 import { createClient } from "@/lib/supabase/client";
 
 export function LoginForm() {
-  const router = useRouter();
   const next = safeNext(useSearchParams().get("next"));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -33,8 +33,7 @@ export function LoginForm() {
     // (it would reappear after logging out on a shared device).
     formEl.reset();
     setPending(false);
-    router.replace(next);
-    router.refresh();
+    openAfterLogin(next);
   }
 
   return (

@@ -25,6 +25,8 @@ enter as a buyer, seller, or moderator, with no sign-up.
   exactly one through, and the other is refunded.
 - **Payment events like a real provider's.** MockPay and MockCourier send signed webhooks; forged,
   late, and repeated events are refused or ignored ([code](backend/app/integrations/)).
+- **Tested like a visitor.** On every change, a real browser buys, pays, accepts, and declines as two
+  people at once ([tests](frontend/e2e/)).
 - **Two walls for access.** The API checks permissions, and Postgres row-level security checks them
   again. The API's own database role can't bypass it ([how](backend/app/core/db.py)).
 - **Photos are never trusted.** Each one is re-encoded without GPS data, and Storage accepts only
@@ -151,6 +153,17 @@ Then open http://localhost:8001/api/v1/health. The image runs in production mode
 
 CI (`.github/workflows/ci.yml`) runs the same checks on every push and pull request. It needs no secrets.
 
+### Browser tests
+A real browser clicks through buying, accepting, declining, and refunds, with the buyer and the
+seller in separate windows ([tests](frontend/e2e/)). They start the site and the API themselves, so
+stop your own first (ports 3100 and 8000). They only ever use this computer, never the live site.
+```powershell
+$env:DEMO_PASSWORD = "try-the-demo"; npm run db:demo
+npx --prefix frontend playwright install --only-shell chromium
+npm run test:e2e --prefix frontend
+```
+Each test puts its item back on sale. If one stops halfway, load the demo data again.
+
 ## Database migrations and seed
 SQL migrations live in `supabase/migrations/` (tables, RLS, storage). `supabase/seed.sql` holds local-only data.
 Re-create the local database from scratch (deletes local data):
@@ -193,7 +206,7 @@ $env:DEMO_PASSWORD = "<same as NEXT_PUBLIC_DEMO_PASSWORD on Vercel>"
 npm run db:demo -- --hosted <ref>
 ```
 
-### Release checklist for Phase 19
+### Release checklist for Phase 19 (done 2026-12-23)
 The old API doesn't know the new order status, and the new API needs the migration, so do the steps
 one right after the other.
 1. Back up, then apply `requested_status` and `seller_accept` to the hosted database. Unpaid

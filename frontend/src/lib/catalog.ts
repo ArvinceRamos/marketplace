@@ -1,4 +1,5 @@
 import "server-only";
+import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -106,6 +107,16 @@ export async function getSellerListings(username: string, page = 1) {
 
 export async function getSellerReviews(username: string): Promise<ReviewList> {
   return (await getPublic<ReviewList>(`/profiles/${encodeURIComponent(username)}/reviews`))!;
+}
+
+/** Page metadata, or the site's default while the API is asleep. A missing page stays a 404. */
+export async function metadataOrDefault(load: () => Promise<Metadata>): Promise<Metadata> {
+  try {
+    return await load();
+  } catch (e) {
+    if (e instanceof CatalogUnavailableError) return {};
+    throw e;
+  }
 }
 
 export function findCategory(tree: CategoryNode[], slug: string) {

@@ -5,6 +5,7 @@ import { DemoBanner } from "@/components/demo-banner";
 import { Providers } from "@/components/providers";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { OPEN_GRAPH, siteOrigin } from "@/lib/metadata";
 
 // Inter (SIL Open Font License), self-hosted by next/font at build time.
 const inter = Inter({
@@ -14,9 +15,13 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Marketplace",
+  metadataBase: siteOrigin(),
+  title: "Marketplace · Secondhand marketplace demo",
   description:
     "A portfolio demo of a secondhand marketplace: listings, chat, offers, and a simulated checkout. Nothing is for sale.",
+  // No title here: each page's own is used. The picture is opengraph-image.jpg.
+  openGraph: OPEN_GRAPH,
+  twitter: { card: "summary_large_image" },
   // A demo must not turn up when people search for real items.
   robots: { index: false, follow: false },
 };

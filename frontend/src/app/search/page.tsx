@@ -2,9 +2,14 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Results, ResultsSkeleton } from "@/components/catalog/results";
 import { Container, Stack } from "@/components/ui/layout";
+import { searchMetadata } from "@/lib/metadata";
 import { parseFilters } from "@/lib/search-params";
 
-export const metadata: Metadata = { title: "Search · Marketplace" };
+export async function generateMetadata({
+  searchParams,
+}: PageProps<"/search">): Promise<Metadata> {
+  return searchMetadata(parseFilters(await searchParams).q);
+}
 
 export default function SearchPage(props: PageProps<"/search">) {
   return (

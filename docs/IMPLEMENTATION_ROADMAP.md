@@ -26,8 +26,10 @@ Last updated: 2026-12-23
 - **Phase 17: done (2026-10-29).** Hosted-site speed: waking screen that reloads by itself, `retry()` fix, one round trip for role + claims, keep-alive guide.
 - Phases 14–15 are committed (23cdaa6); Phase 16 is committed after it. The Claude Design export (`docs/design/claude-design*`) is git-ignored; the bundle `.md` is tracked.
 - **Phase 18: done and live (2026-12-23).** Merged in PR #2 (4aa4519), hosted migrations current, sign-ups closed, demo data loaded, all three demo logins and photo upload checked on the live site.
-- **Phase 19: done locally (2026-12-23), on branch `phase-19-seller-accept`, not committed.** The seller accepts before an order goes ahead.
-- **Exact next step:** commit, then "Deploy now." for the README's Phase 19 release checklist. After that: page titles and link previews (Phase 18, Next).
+- **Phase 19: done and live (2026-12-23), merged in PR #3 (f2fdecd).** The seller accepts before an order goes ahead.
+- **Phase 20: done (2026-12-23).** Page titles and link previews.
+- **Phase 21: done (2026-12-23).** Browser tests on every change; released together with Phase 20.
+- **Exact next step:** your call: newer Node, search and 404 fixes (Phase 18, Next).
 
 ## Machine check (2026-10-10)
 | Tool | Status |
@@ -241,7 +243,24 @@ Found by the owner: pressing Buy reserved the item at once, without asking the s
 - [x] "Accept as seller (demo)" for shared demo sellers only (T43); demo data has 4 waiting requests (30 days to answer, not 24 h)
 - [x] Also fixed: wrong hold times in the order text (5 and 7 days for 3-day holds); header too wide on phones with an unread badge; other people's unpaid requests no longer block deleting an account
 - Checks: see the Phase log
-- Not done: deploying; a refused COD parcel isn't modelled; screenshots in the README are from Phase 18
+- Live check (2026-12-23): cash request, demo accept, online payment, decline with refund, seller cancel, chat notes, 375 px header
+- Not done: a refused COD parcel isn't modelled; screenshots in the README are from Phase 18
+
+### Phase 20 — Page titles and link previews (2026-12-23)
+- [x] `lib/metadata.ts`: titles and descriptions for listing, seller, category, and search pages; every description says it is a demo
+- [x] Shared links show a picture: the listing's first photo, or `app/opengraph-image.jpg` (four of the CC0 demo photos) everywhere else
+- [x] If the API is asleep, the preview falls back to the site's own; a missing listing, seller, or category now answers 404 to link-preview bots
+- [x] Pages stay `noindex`: previews work, search engines still skip the demo
+- Checks: see the Phase log
+- Not verified until live: how each app draws the preview (listing photos are WebP), and Viber, which Next.js doesn't list as a link-preview bot
+
+### Phase 21 — Browser tests (2026-12-23)
+- [x] `frontend/e2e/` with Playwright: guest → Buy → log in → checkout; cash request accepted by a seller in a second browser; online payment declined and refunded; demo accept; moderator pages; no sideways scroll at 375 px
+- [x] CI job `browser`: throwaway Supabase, demo data, API, production build; keeps a report when a test fails
+- [x] **Bug found and fixed:** a guest who pressed Buy and logged in stayed on the login page (the router had remembered the guest redirect). Login now does a full page load (`lib/open-after-login.ts`)
+- [x] Runs on this computer only: addresses are fixed to localhost, so it can't place orders on the live site
+- Checks: see the Phase log
+- Not covered: shipping, disputes, chat, and photo upload in a browser (API tests cover them); Safari and Firefox
 
 ### Later
 - Realtime chat; saved searches; notifications; returns/partial refunds; real PH payment provider (needs business registration).
@@ -272,3 +291,5 @@ Found by the owner: pressing Buy reserved the item at once, without asking the s
 | 2026-10-14 | 15 | Page redesign from Claude Design. No new dependencies. A local demo profile's city was changed to Cebu City during the browser check. |
 | 2026-12-23 | 18 | Demo hardening. No new dependencies. Checks: Ruff; pytest 273/273 (run in parallel parts; one connection reset under load, passed on 3 reruns); ESLint; typecheck; Vitest 121/121; `next build` with demo mode on and off; browser: three demo roles and switching between them at 1280 and 375 px; photo upload through the API works, direct upload refused; hosted seeding tested only up to its safety checks. |
 | 2026-12-23 | 19 | Seller accept. No new dependencies. Checks: Ruff; pytest 294/294 (21 new, with parallel payments and accepts); ESLint; typecheck; Vitest 125/125; `next build`; all migrations replayed from scratch in a scratch database with no difference to the local one; upgrade step for open unpaid checkouts tried in a rolled-back transaction; browser: cash request, demo accept, accept one of two, decline and refund, online payment, no answer, at 1009 and 375 px. |
+| 2026-12-23 | 20 | Titles and link previews. No new dependencies, no backend or database change. Checks: ESLint; typecheck; Vitest 130/130 (5 new); `next build`; tags read from the built site as Facebook, LinkedIn, X, WhatsApp, Slack, Discord, and Telegram bots; picture address uses the live domain when Vercel sets it; tab titles in the browser. |
+| 2026-12-23 | 21 | Browser tests. New dev-only dependency: `@playwright/test` 1.66.1 (Apache-2.0, free); its test browser is downloaded, not committed. Checks: 7/7 browser tests twice in a row; the login test failed before the fix and passes after; ESLint; typecheck; Vitest 130/130; `npm audit --omit=dev` 0. |
