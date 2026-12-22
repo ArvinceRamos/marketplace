@@ -1,13 +1,23 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CategoryChips } from "@/components/catalog/category-chips";
 import { Results, ResultsSkeleton } from "@/components/catalog/results";
 import { Container, Stack } from "@/components/ui/layout";
 import { TextLink } from "@/components/ui/text-link";
-import { findCategory, getCategories } from "@/lib/catalog";
+import { findCategory, getCategories, metadataOrDefault } from "@/lib/catalog";
+import { categoryMetadata } from "@/lib/metadata";
 import { parseFilters } from "@/lib/search-params";
 
 type Props = PageProps<"/categories/[slug]">;
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params;
+  return metadataOrDefault(async () => {
+    const found = findCategory(await getCategories(), slug);
+    return found ? categoryMetadata(found.category) : notFound();
+  });
+}
 
 export default function CategoryPage(props: Props) {
   return (

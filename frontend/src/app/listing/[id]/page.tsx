@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Avatar } from "@/components/catalog/avatar";
@@ -9,12 +10,18 @@ import { formatMonth } from "@/components/profile-stats";
 import { ShareButton } from "@/components/share-button";
 import { Container, Stack } from "@/components/ui/layout";
 import { TextLink } from "@/components/ui/text-link";
-import { getListingOr404, getProfile } from "@/lib/catalog";
+import { getListingOr404, getProfile, metadataOrDefault } from "@/lib/catalog";
 import type { ListingDetail } from "@/lib/catalog-types";
 import { COURIER_LABELS, PAYMENT_LABELS } from "@/lib/deal-options";
 import { CONDITION_HINTS, CONDITION_LABELS, formatDate, formatPrice } from "@/lib/format";
+import { listingMetadata } from "@/lib/metadata";
 
 type Props = PageProps<"/listing/[id]">;
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params;
+  return metadataOrDefault(async () => listingMetadata(await getListingOr404(id)));
+}
 
 export default function ListingPage(props: Props) {
   return (

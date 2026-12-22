@@ -1,16 +1,16 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { FormAlert } from "@/components/ui/field";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { openAfterLogin } from "@/lib/open-after-login";
 import { safeNext } from "@/lib/safe-next";
 import { DEMO_ACCOUNTS, type DemoAccount } from "@/lib/site";
 import { createClient } from "@/lib/supabase/client";
 
 /** One-click sign-in to the shared demo accounts. */
 export function DemoLogin({ password }: { password: string }) {
-  const router = useRouter();
   const next = useSearchParams().get("next");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,8 +28,7 @@ export function DemoLogin({ password }: { password: string }) {
       return;
     }
     // Someone who came from "Buy" goes back to it; otherwise to this role's best page.
-    router.replace(safeNext(next, account.home));
-    router.refresh();
+    openAfterLogin(safeNext(next, account.home));
   }
 
   return (

@@ -1,6 +1,6 @@
 # Security Plan
 
-Last updated: 2026-12-23 · Status: Phase 18 live; Phase 19 (seller accept) built, not deployed yet
+Last updated: 2026-12-23 · Status: Phase 19 — seller accept live
 
 ## 1. Principles
 1. **Server decides.** Identity comes from a verified token. Ownership, roles, and states are checked on the server.

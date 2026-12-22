@@ -273,6 +273,8 @@ https://supabase.com/docs/guides/storage/serving/image-transformations (checked 
   local Supabase stack with real RLS, using test users created through the local Auth API.
 - **Database:** RLS tests that try forbidden reads/writes as other users (pytest, optionally pgTAP).
 - **Frontend:** `tsc --noEmit`, ESLint, `next build`; Vitest + Testing Library for forms and key components.
+- **Browser (Phase 21):** Playwright in `frontend/e2e/`, against the local stack, the API, and a
+  production build; one worker, because the demo accounts are shared.
 - **CI (GitHub Actions):** Ruff → start local Supabase (CLI in Docker on the runner) → pytest;
   frontend lint/typecheck/build. Uses only local test keys that the CLI prints, never real secrets.
 

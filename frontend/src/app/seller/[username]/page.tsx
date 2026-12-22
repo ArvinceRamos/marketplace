@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Avatar } from "@/components/catalog/avatar";
@@ -8,12 +9,23 @@ import { Stars } from "@/components/orders/stars";
 import { ProfileStats } from "@/components/profile-stats";
 import { SelfProfileBar, SellerHeaderActions } from "@/components/seller-header-actions";
 import { Container, Stack } from "@/components/ui/layout";
-import { getProfileOr404, getSellerListings, getSellerReviews } from "@/lib/catalog";
+import {
+  getProfileOr404,
+  getSellerListings,
+  getSellerReviews,
+  metadataOrDefault,
+} from "@/lib/catalog";
 import { formatDate } from "@/lib/format";
+import { sellerMetadata } from "@/lib/metadata";
 import type { ReviewList } from "@/lib/orders";
 import { personName } from "@/lib/social";
 
 type Props = PageProps<"/seller/[username]">;
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { username } = await params;
+  return metadataOrDefault(async () => sellerMetadata(await getProfileOr404(username)));
+}
 
 export default function SellerPage(props: Props) {
   return (
