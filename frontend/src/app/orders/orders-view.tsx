@@ -9,8 +9,8 @@ import { LoadError } from "@/components/ui/load-error";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import {
-  ORDER_STATUS_LABELS,
   formatMoney,
+  orderStatusLabel,
   type OrderPage,
   type OrderRole,
   type OrderSummary,
@@ -75,7 +75,7 @@ export function OrdersView({ role }: { role: OrderRole }) {
         body={
           role === "buying"
             ? "Tap Buy on a listing to order it with test-mode checkout."
-            : "When someone buys one of your listings, it shows up here."
+            : "When someone asks to buy one of your listings, it shows up here for you to accept or decline."
         }
         action={<ButtonLink href="/search">Browse listings</ButtonLink>}
       />
@@ -122,8 +122,14 @@ function OrderList({
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <span className="text-small font-semibold">{formatMoney(o.total_centavos)}</span>
-                  <span className="rounded-full bg-ink-100 px-2 py-0.5 text-caption">
-                    {ORDER_STATUS_LABELS[o.status]}
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-caption ${
+                      o.status === "requested" && o.role === "selling"
+                        ? "bg-warning-soft font-medium"
+                        : "bg-ink-100"
+                    }`}
+                  >
+                    {orderStatusLabel(o)}
                   </span>
                 </div>
               </Link>

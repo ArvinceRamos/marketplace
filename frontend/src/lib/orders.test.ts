@@ -6,6 +6,7 @@ import {
   formatMoney,
   formatSigned,
   nextStep,
+  orderStatusLabel,
   pesosToCentavos,
   ratingLine,
   type CheckoutOptions,
@@ -33,16 +34,20 @@ const order = (over: Partial<OrderDetail>): OrderDetail => ({
   cancel_reason: null,
   payment_status: "succeeded",
   paid_at: "2026-10-13T00:00:00Z",
+  accepted_at: "2026-10-13T00:00:00Z",
   shipped_at: null,
   delivered_at: null,
   completed_at: null,
   cancelled_at: null,
   refunded_at: null,
   payment_due_at: null,
+  accept_by: null,
   ship_by: null,
   meet_by: "2026-10-20T00:00:00Z",
   confirm_by: null,
   handover_code: "123456",
+  buyer_record: null,
+  conversation_id: null,
   shipment: null,
   my_review: null,
   their_review: null,
@@ -78,8 +83,33 @@ describe("next step and deadline", () => {
     expect(nextStep(unpaid)).toMatch(/Pay within 30 minutes/);
     expect(currentDeadline(unpaid)?.label).toBe("Pay by");
     const cancelled = order({ status: "cancelled", cancel_reason: "not_shipped" });
-    expect(nextStep(cancelled)).toBe("The seller didn't ship within 5 days.");
+    expect(nextStep(cancelled)).toBe("The seller didn't ship in time.");
     expect(currentDeadline(cancelled)).toBeNull();
+  });
+
+  test("a request waits for the seller; only a paid one is reserved", () => {
+    const accept_by = "2026-10-14T00:00:00Z";
+    const cash = { status: "requested", payment_method: "cash", accept_by } as const;
+    expect(nextStep(order(cash))).toMatch(/stays on sale until the seller accepts/);
+    expect(nextStep(order({ ...cash, role: "selling" }))).toMatch(/Accept to reserve/);
+    expect(currentDeadline(order(cash))).toEqual({ label: "Seller answers by", at: accept_by });
+    expect(currentDeadline(order({ ...cash, role: "selling" }))?.label).toBe("Answer by");
+    expect(orderStatusLabel(order(cash))).toBe("Waiting for the seller");
+    expect(orderStatusLabel(order({ ...cash, role: "selling" }))).toBe("Needs your answer");
+    const paid = order({ status: "requested", accept_by });
+    expect(nextStep(paid)).toMatch(/reserved for you.*full refund/);
+  });
+
+  test("a cancelled paid order says the money came back", () => {
+    const over = {
+      status: "cancelled",
+      cancel_reason: "declined",
+      refunded_at: "2026-10-13T00:00:00Z",
+    } as const;
+    expect(nextStep(order(over))).toBe(
+      "The seller declined this request. You were refunded in full.",
+    );
+    expect(nextStep(order({ ...over, role: "selling" }))).toMatch(/The buyer was refunded/);
   });
 });
 
@@ -93,6 +123,7 @@ test("checkout defaults to the first deal method the seller offers", () => {
     item_price_centavos: 100,
     payment_methods: { delivery: ["online", "cod"] },
     couriers: [{ code: "lbc", fee_centavos: 18_000 }],
+    cash_paused: false,
   };
   expect(defaultTerms(options)).toEqual({
     fulfilment: "delivery",

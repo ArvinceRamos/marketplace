@@ -34,7 +34,10 @@ export function AuthNav() {
   }
   return (
     <nav aria-label="Account" className="flex items-center gap-1 sm:gap-2">
-      <ButtonLink href="/sell">Sell</ButtonLink>
+      {/* Tighter on phones, so the unread badge still fits. */}
+      <ButtonLink href="/sell" className="max-sm:px-3">
+        Sell
+      </ButtonLink>
       <InboxLink />
       <AccountMenu />
     </nav>
@@ -54,7 +57,7 @@ function InboxLink() {
   return (
     <Link
       href="/inbox"
-      className={`${buttonClasses({ variant: "ghost" })} relative`}
+      className={`${buttonClasses({ variant: "ghost" })} relative max-sm:px-2`}
       aria-label={badge ? `Inbox, ${unread} unread` : "Inbox"}
     >
       Inbox
@@ -115,7 +118,7 @@ function AccountMenu() {
   return (
     <details ref={ref} className="relative">
       <summary
-        className={`${buttonClasses({ variant: "ghost" })} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
+        className={`${buttonClasses({ variant: "ghost" })} cursor-pointer list-none max-sm:px-2 [&::-webkit-details-marker]:hidden`}
       >
         Account <span aria-hidden>▾</span>
       </summary>

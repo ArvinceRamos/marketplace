@@ -1,6 +1,6 @@
 # Security Plan
 
-Last updated: 2026-12-23 · Status: Phase 18 — demo hardening done (not deployed yet)
+Last updated: 2026-12-23 · Status: Phase 18 live; Phase 19 (seller accept) built, not deployed yet
 
 ## 1. Principles
 1. **Server decides.** Identity comes from a verified token. Ownership, roles, and states are checked on the server.
@@ -45,12 +45,15 @@ Last updated: 2026-12-23 · Status: Phase 18 — demo hardening done (not deploy
 | T32 | Money history lost on account deletion | Deletion refused with open orders or a balance; finished orders and ledger rows keep `null` for the deleted user | Delete with an open order → 409 `open_orders` |
 | T33 | Seller releases escrow with test-mode tools (audit A1) | Only the buyer may advance tracking to `delivered` (API) and skip `confirm_by` (`app.demo_fast_forward`) | Seller's last advance → 403; seller skip on delivered → 403 |
 | T34 | Buyer walk-away at a paid meetup (A2) | Buyer can't cancel a paid meetup in `confirmed`; buyer can't skip `meet_by`; seller can report "took the item" (money held for a moderator) | Buyer cancel → 409 `ask_seller_to_cancel`; report → disputed/escalated; handover code hidden |
-| T35 | Listing squatting with free orders (A3) | Max 3 open cash/COD orders per buyer (advisory lock); 3-day hold | 4th → 409 `too_many_unpaid_orders` |
+| T35 | Listing squatting with free orders (A3) | Max 3 open cash/COD orders per buyer (advisory lock); 3-day hold | 4th → 409 `too_many_open_orders`; extended by T42 |
 | T36 | Bait-and-switch / restricted edits (A5, A6) | API 409/403 + triggers on `listings` and `listing_images` (reserved: 23514; restricted: 42501); order keeps description and condition | API and direct SQL both refused |
 | T37 | Moderator self-dealing (A7) | `admin_resolve_dispute` refuses when the admin is the buyer or seller | 403 `own_dispute` |
 | T38 | Memory exhaustion from photos (C1) | PNG/WebP ≤ 16 MP (JPEG ≤ 40 MP, decoded at reduced scale); one decode at a time per process; browser shrinks to 2000 px | 20 MP PNG refused; 20 MP JPEG accepted |
 | T39 | Uploading straight to Storage, skipping the API (found 2026-12-23: plain text was accepted as `image/webp`, with no photo checks, GPS removal, or rate limit) | The API approves each exact random path just before uploading (`app.approve_uploads`, 2 minutes, used up in the transaction that saves the photo); the Storage insert policy accepts only approved paths; nobody has update. Browsers can't approve: schema `app` is not exposed. Still uses the user's own token, not the secret key | Direct upload to own folder → refused; replace after delete → refused; expired or other folder → refused |
 | T40 | A visitor locks others out of a shared demo account | `app_metadata.demo` (signed, users can't set it): trigger on `auth.users` refuses email and password changes; API refuses deletion and username change; log out ends only this browser's session | Password/email change, delete, rename → refused; normal accounts unaffected |
+| T41 | An order goes ahead without the seller's consent (Phase 19) | Only the order's seller can accept; `ship`, handover, and the code need `confirmed`; blocked or restricted users can't be accepted; internal functions have no grants | Buyer or stranger accept → 403/404; ship before accept → 409; direct SQL → refused |
+| T42 | Taking items off the market for free: unpaid checkouts, fake requests, test-money payments nobody accepts (extends T35) | Unpaid orders and cash/COD requests don't reserve; 3 open at most; 24 h limit with refund, applied even if nobody looks; cash/COD pause after backing out on 3 sellers in 30 days; an order that didn't hold the item can't free it | Item stays searchable; 4th → 409; sweep refunds; losing request cancelled → item stays reserved; second payer refunded |
+| T43 | The demo "accept for the seller" tool used on a real seller | `app.demo_accept` checks the seller's signed `app_metadata.demo` and that the caller is the buyer; callable by `app_integrations` only; route absent when demo tools are off | Real seller → 403 `cannot_accept_for_seller`; stranger → 404 |
 | T20 | Error leaks | Central handler returns generic 500; details only in logs with request ID; OpenAPI docs off in production | Forced error → no stack trace in response |
 
 **Accepted for the public demo (Phase 18).** The demo password is public, so anyone can post text and

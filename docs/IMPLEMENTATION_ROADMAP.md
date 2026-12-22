@@ -25,8 +25,9 @@ Last updated: 2026-12-23
 - **Phase 16: done (2026-10-15).** Performance quick wins: GZip on the API, leaner search count, Next.js cache for public data, foreign-key indexes.
 - **Phase 17: done (2026-10-29).** Hosted-site speed: waking screen that reloads by itself, `retry()` fix, one round trip for role + claims, keep-alive guide.
 - Phases 14–15 are committed (23cdaa6); Phase 16 is committed after it. The Claude Design export (`docs/design/claude-design*`) is git-ignored; the bundle `.md` is tracked.
-- **Phase 18: done locally (2026-12-23), on branch `phase-18-demo-ready`.** Safe to share as a public demo.
-- **Exact next step:** say "Deploy now." for the README's Phase 18 release checklist.
+- **Phase 18: done and live (2026-12-23).** Merged in PR #2 (4aa4519), hosted migrations current, sign-ups closed, demo data loaded, all three demo logins and photo upload checked on the live site.
+- **Phase 19: done locally (2026-12-23), on branch `phase-19-seller-accept`, not committed.** The seller accepts before an order goes ahead.
+- **Exact next step:** commit, then "Deploy now." for the README's Phase 19 release checklist. After that: page titles and link previews (Phase 18, Next).
 
 ## Machine check (2026-10-10)
 | Tool | Status |
@@ -228,8 +229,19 @@ From the portfolio review of 2026-12-23 (must-fix items). The site was already l
 - [x] README: live link, screenshots, highlights, diagram, release checklist
 - Checks: see the Phase log
 - [x] Ten listings use real CC0 photos (sources in `backend/scripts/demo_photos/README.md`), approved 2026-12-23; the rest keep drawings
-- Not done: deploying; an automatic reset; a from-scratch migration replay (local data was kept; CI does this)
+- Not done: an automatic reset; a from-scratch migration replay (local data was kept; CI does this)
 - Next (from the review): page titles and link previews, browser tests in CI, newer Node, search and 404 fixes
+
+### Phase 19 — The seller accepts first (2026-12-23)
+Found by the owner: pressing Buy reserved the item at once, without asking the seller. Design: TRANSACTIONS_DESIGN §4.
+- [x] Migrations `20261224000100_requested_status.sql`, `20261224000200_seller_accept.sql`: `requested` status, `accept_by` (24 h), accept / decline / no-show, reserve only on payment or acceptance, one lock order, second payer refunded (T41, T42)
+- [x] Buyer limits: 3 open orders that cost nothing yet; cash and COD pause after backing out on 3 different sellers in 30 days
+- [x] The seller sees the buyer's record; every step writes a chat note (unread badge); orders link to their chat
+- [x] The API sweeps due orders every 5 minutes while awake, so a forgotten request frees its item
+- [x] "Accept as seller (demo)" for shared demo sellers only (T43); demo data has 4 waiting requests (30 days to answer, not 24 h)
+- [x] Also fixed: wrong hold times in the order text (5 and 7 days for 3-day holds); header too wide on phones with an unread badge; other people's unpaid requests no longer block deleting an account
+- Checks: see the Phase log
+- Not done: deploying; a refused COD parcel isn't modelled; screenshots in the README are from Phase 18
 
 ### Later
 - Realtime chat; saved searches; notifications; returns/partial refunds; real PH payment provider (needs business registration).
@@ -259,3 +271,4 @@ From the portfolio review of 2026-12-23 (must-fix items). The site was already l
 | 2026-10-14 | 14 | Audit fixes. No new dependencies. Local DB reset and demo data reloaded (new demo password, printed by the seed). Found during the phase: the handover code still showed on a disputed meetup (now hidden). |
 | 2026-10-14 | 15 | Page redesign from Claude Design. No new dependencies. A local demo profile's city was changed to Cebu City during the browser check. |
 | 2026-12-23 | 18 | Demo hardening. No new dependencies. Checks: Ruff; pytest 273/273 (run in parallel parts; one connection reset under load, passed on 3 reruns); ESLint; typecheck; Vitest 121/121; `next build` with demo mode on and off; browser: three demo roles and switching between them at 1280 and 375 px; photo upload through the API works, direct upload refused; hosted seeding tested only up to its safety checks. |
+| 2026-12-23 | 19 | Seller accept. No new dependencies. Checks: Ruff; pytest 294/294 (21 new, with parallel payments and accepts); ESLint; typecheck; Vitest 125/125; `next build`; all migrations replayed from scratch in a scratch database with no difference to the local one; upgrade step for open unpaid checkouts tried in a rolled-back transaction; browser: cash request, demo accept, accept one of two, decline and refund, online payment, no answer, at 1009 and 375 px. |

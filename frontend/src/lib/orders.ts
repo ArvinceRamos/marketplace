@@ -7,6 +7,7 @@ export type Fulfilment = "meetup" | "delivery";
 export type OrderPayment = "online" | "cash" | "cod";
 export type OrderStatus =
   | "pending_payment"
+  | "requested"
   | "confirmed"
   | "shipped"
   | "delivered"
@@ -25,6 +26,8 @@ export type CheckoutOptions = {
   item_price_centavos: number;
   payment_methods: Partial<Record<Fulfilment, OrderPayment[]>>;
   couriers: { code: Courier; fee_centavos: number }[];
+  /** Cash and COD are left out: too many accepted orders fell through. */
+  cash_paused: boolean;
 };
 
 export type Quote = {
@@ -59,6 +62,15 @@ export type OrderSummary = {
 
 export type OrderPage = { items: OrderSummary[]; page: number; page_size: number; has_next: boolean };
 
+/** What a seller sees about the buyer while a request waits. */
+export type BuyerRecord = {
+  rating_average: number | null;
+  rating_count: number;
+  completed_orders: number;
+  backed_out: number;
+  member_since: string;
+};
+
 export type OrderDetail = OrderSummary & {
   courier: Courier | null;
   item_price_centavos: number;
@@ -68,16 +80,20 @@ export type OrderDetail = OrderSummary & {
   cancel_reason: string | null;
   payment_status: "pending" | "succeeded" | "failed" | "refunded" | null;
   paid_at: string | null;
+  accepted_at: string | null;
   shipped_at: string | null;
   delivered_at: string | null;
   completed_at: string | null;
   cancelled_at: string | null;
   refunded_at: string | null;
   payment_due_at: string | null;
+  accept_by: string | null;
   ship_by: string | null;
   meet_by: string | null;
   confirm_by: string | null;
   handover_code: string | null;
+  buyer_record: BuyerRecord | null;
+  conversation_id: string | null;
   shipment: Shipment | null;
   my_review: OrderReview | null;
   /** Hidden until both sides reviewed or 14 days passed (double-blind). */
@@ -233,6 +249,7 @@ export const ORDER_PAYMENT_HINTS: Record<OrderPayment, string> = {
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   pending_payment: "Waiting for payment",
+  requested: "Waiting for the seller",
   confirmed: "Confirmed",
   shipped: "Shipped",
   delivered: "Delivered",
@@ -242,12 +259,22 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   refunded: "Refunded",
 };
 
+/** Same labels, except that a request is the seller's turn to act. */
+export function orderStatusLabel(order: Pick<OrderSummary, "status" | "role">): string {
+  if (order.status === "requested" && order.role === "selling") return "Needs your answer";
+  return ORDER_STATUS_LABELS[order.status];
+}
+
 export const CANCEL_REASON_LABELS: Record<string, string> = {
   buyer: "Cancelled by the buyer.",
   seller: "Cancelled by the seller.",
   payment_expired: "Not paid within 30 minutes.",
-  not_shipped: "The seller didn't ship within 5 days.",
-  not_met: "The meetup didn't happen within 7 days.",
+  not_shipped: "The seller didn't ship in time.",
+  not_met: "The meetup didn't happen in time.",
+  declined: "The seller declined this request.",
+  no_answer: "The seller didn't answer within 24 hours.",
+  unavailable: "The item was sold to someone else or is no longer listed.",
+  no_show: "The seller reported that the buyer didn't come to the meetup.",
 };
 
 /** One line telling the viewer what happens next. */
@@ -257,15 +284,23 @@ export function nextStep(order: OrderDetail): string {
   switch (order.status) {
     case "pending_payment":
       return buyer
-        ? "Pay within 30 minutes to keep this item."
-        : "Waiting for the buyer to pay. The item is reserved meanwhile.";
+        ? "Pay within 30 minutes. The item stays on sale until you do."
+        : "Waiting for the buyer to pay. Your item stays on sale meanwhile.";
+    case "requested":
+      if (order.payment_method === "online")
+        return buyer
+          ? "Paid, and the item is reserved for you. If the seller declines or doesn't answer in 24 hours, you get a full refund."
+          : "The buyer has paid and the item is reserved. Accept to go ahead, or decline to refund them.";
+      return buyer
+        ? "Your request was sent. The item stays on sale until the seller accepts."
+        : "Accept to reserve the item for this buyer. Your item stays on sale until you do.";
     case "confirmed":
       if (meetup) {
         return buyer
           ? "Meet the seller. Check the item, then give them your handover code."
           : "Meet the buyer. Ask for their handover code after they've checked the item.";
       }
-      return buyer ? "Waiting for the seller to ship." : "Ship the item within 5 days.";
+      return buyer ? "Waiting for the seller to ship." : "Ship the item before the deadline.";
     case "shipped":
       if (order.payment_method === "cod")
         return buyer
@@ -281,7 +316,12 @@ export function nextStep(order: OrderDetail): string {
     case "completed":
       return order.actions.includes("review") ? "Done. You can leave a review." : "Done.";
     case "cancelled":
-      return CANCEL_REASON_LABELS[order.cancel_reason ?? ""] ?? "This order was cancelled.";
+      return [
+        CANCEL_REASON_LABELS[order.cancel_reason ?? ""] ?? "This order was cancelled.",
+        order.refunded_at && (buyer ? "You were refunded in full." : "The buyer was refunded in full."),
+      ]
+        .filter(Boolean)
+        .join(" ");
     case "disputed":
       return "A problem was reported. See below.";
     case "refunded":
@@ -293,6 +333,11 @@ export function nextStep(order: OrderDetail): string {
 export function currentDeadline(order: OrderDetail): { label: string; at: string } | null {
   if (order.status === "pending_payment" && order.payment_due_at)
     return { label: "Pay by", at: order.payment_due_at };
+  if (order.status === "requested" && order.accept_by)
+    return {
+      label: order.role === "selling" ? "Answer by" : "Seller answers by",
+      at: order.accept_by,
+    };
   if (order.status === "confirmed" && order.ship_by) return { label: "Ship by", at: order.ship_by };
   if (order.status === "confirmed" && order.meet_by) return { label: "Meet by", at: order.meet_by };
   if (order.status === "delivered" && order.confirm_by)

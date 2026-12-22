@@ -242,6 +242,14 @@ function MessageItem({ message: m }: { message: Message }) {
         <span className="text-caption font-medium text-fg-muted">
           {m.body}
           {m.offer && ` · ${formatPrice(m.offer.amount_centavos)}`}
+          {m.order_id && (
+            <>
+              {" · "}
+              <Link href={`/orders/${m.order_id}`} className="link">
+                View order
+              </Link>
+            </>
+          )}
         </span>
         {time}
       </li>

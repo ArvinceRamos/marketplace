@@ -156,8 +156,8 @@ async def _check_ready(db: asyncpg.Connection) -> None:
     )
     if missing:
         sys.exit(f"Missing categories or cities: {', '.join(sorted(missing))}.")
-    if not await db.fetchval("select to_regclass('app.upload_grants') is not null"):
-        sys.exit("Apply the migrations first (20261223000100_demo_hardening.sql is missing).")
+    if not await db.fetchval("select to_regprocedure('app.order_accept(uuid)') is not null"):
+        sys.exit("Apply the migrations first (20261224000200_seller_accept.sql is missing).")
 
 
 async def _remove_previous(db: asyncpg.Connection, http: httpx2.Client) -> None:

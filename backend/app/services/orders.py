@@ -23,6 +23,7 @@ from app.integrations.mockcourier import MockCourier, next_step
 from app.integrations.mockpay import MockPay
 from app.schemas.catalog import SellerSummary
 from app.schemas.orders import (
+    BuyerRecord,
     CheckoutOptions,
     CourierOption,
     Dispute,
@@ -108,15 +109,25 @@ async def checkout_options(
     )
     if listing is None:
         raise AppError(404, "listing_not_found", "This listing is not available.")
+    open_order = await db.execute(
+        text(
+            """select 1 from app.orders where listing_id = :id and buyer_id = auth.uid()
+               and app.order_is_open(status)"""
+        ),
+        {"id": listing_id},
+    )
+    if open_order.first():  # app.order_create refuses it too
+        raise AppError(409, "already_ordered", "You already have an open order for this item.")
 
+    cash_paused = (await db.execute(text("select app.my_cash_paused()"))).scalar_one()
     methods: dict[Fulfilment, list[OrderPayment]] = {}
     if listing["meetup"]:
         methods[Fulfilment.meetup] = [OrderPayment.online]
-        if "cash" in listing["payment_methods"]:
+        if "cash" in listing["payment_methods"] and not cash_paused:
             methods[Fulfilment.meetup].append(OrderPayment.cash)
     if listing["delivery"]:
         methods[Fulfilment.delivery] = [OrderPayment.online]
-        if "cod" in listing["payment_methods"]:
+        if "cod" in listing["payment_methods"] and not cash_paused:
             methods[Fulfilment.delivery].append(OrderPayment.cod)
     allowed = [c for c in COURIERS if not listing["couriers"] or c in listing["couriers"]]
     fees = (
@@ -150,6 +161,7 @@ async def checkout_options(
         item_price_centavos=price.item_price_centavos,
         payment_methods=methods,
         couriers=[CourierOption(code=r.c, fee_centavos=r.fee) for r in fees],
+        cash_paused=cash_paused,
     )
 
 
@@ -250,6 +262,7 @@ def actions_for(
     demo: bool = False,
     dispute: Dispute | None = None,
     shipment_status: str | None = None,
+    demo_seller: bool = False,
 ) -> list[str]:
     """What the caller may do now. The database checks each action again."""
     buyer = row["buyer_id"] == uid
@@ -260,11 +273,17 @@ def actions_for(
     actions: list[str] = []
     if status == "pending_payment" and buyer:
         actions += ["pay", "cancel"]
+    elif status == "requested":
+        actions += ["cancel"] if buyer else ["accept", "decline"]
+        if demo and buyer and demo_seller:
+            actions.append("demo_accept")
     elif status == "confirmed":
         if not buyer:
             actions.append("handover" if meetup else "ship")
             if paid_meetup:
                 actions.append("report_buyer")
+            elif row["payment_text"] == "cash":
+                actions.append("no_show")
         elif meetup:
             actions.append("new_code")
         if not (buyer and paid_meetup):  # a paid meetup is cancelled by the seller only
@@ -289,6 +308,8 @@ def _can_skip(status: str, buyer: bool, paid_meetup: bool, dispute: Dispute | No
     """Demo "Skip ahead": only the side that is waiting may skip (app.demo_fast_forward)."""
     if status == "pending_payment":
         return True
+    if status == "requested":
+        return buyer
     if status == "confirmed":
         return not (paid_meetup and buyer)
     if status == "delivered":
@@ -365,6 +386,21 @@ async def _dispute(db: AsyncConnection, order_id: uuid.UUID) -> Dispute | None:
     return Dispute(**row) if row else None
 
 
+async def _buyer_record(db: AsyncConnection, order_id: uuid.UUID) -> BuyerRecord | None:
+    row = (
+        await db.execute(text("select * from app.order_buyer_record(:id)"), {"id": order_id})
+    ).first()
+    if row is None:
+        return None
+    return BuyerRecord(
+        rating_average=float(row.average) if row.average is not None else None,
+        rating_count=row.reviews,
+        completed_orders=row.completed,
+        backed_out=row.backed_out,
+        member_since=row.member_since,
+    )
+
+
 async def detail(
     db: AsyncConnection, uid: uuid.UUID, order_id: uuid.UUID, urls: Urls, demo: bool = False
 ) -> OrderDetail:
@@ -386,7 +422,7 @@ async def detail(
         )
     ).scalar_one_or_none()
     code = None
-    if row["buyer_id"] == uid and row["status_text"] in ("pending_payment", "confirmed"):
+    if row["buyer_id"] == uid and row["status_text"] == "confirmed":
         # RLS returns the code to the buyer only, and only while a handover can happen.
         code = (
             await db.execute(
@@ -407,6 +443,21 @@ async def detail(
         and review_until > datetime.now(UTC)
     )
     shipment = await _shipment(db, order_id)
+    record = None
+    demo_seller = False
+    if row["status_text"] == "requested":
+        if row["seller_id"] == uid:
+            record = await _buyer_record(db, order_id)
+        elif demo:
+            demo_seller = (
+                await db.execute(text("select app.order_seller_is_demo(:id)"), {"id": order_id})
+            ).scalar_one()
+    conversation_id = (
+        await db.execute(
+            text("select id from app.conversations where listing_id = :l and buyer_id = :b"),
+            {"l": row["listing_id"], "b": row["buyer_id"]},
+        )
+    ).scalar_one_or_none()
     return OrderDetail(
         **_summary_fields(row, uid, urls),
         courier=row["courier"],
@@ -417,16 +468,20 @@ async def detail(
         cancel_reason=row["cancel_reason"],
         payment_status=payment_status,
         paid_at=row["paid_at"],
+        accepted_at=row["accepted_at"],
         shipped_at=row["shipped_at"],
         delivered_at=row["delivered_at"],
         completed_at=row["completed_at"],
         cancelled_at=row["cancelled_at"],
         refunded_at=row["refunded_at"],
         payment_due_at=row["payment_due_at"],
+        accept_by=row["accept_by"],
         ship_by=row["ship_by"],
         meet_by=row["meet_by"],
         confirm_by=row["confirm_by"],
         handover_code=code,
+        buyer_record=record,
+        conversation_id=conversation_id,
         shipment=shipment,
         my_review=mine,
         their_review=theirs,
@@ -439,6 +494,7 @@ async def detail(
             demo=demo,
             dispute=dispute,
             shipment_status=shipment.status if shipment else None,
+            demo_seller=demo_seller,
         ),
     )
 
@@ -449,6 +505,9 @@ async def detail(
 # Simple actions: one database function each, then the fresh detail.
 ACTION_SQL = {
     "cancel": "select app.order_cancel(:id)",
+    "accept": "select app.order_accept(:id)",
+    "decline": "select app.order_decline(:id)",
+    "no_show": "select app.order_no_show(:id)",
     "ship": "select app.order_ship(:id)",
     "confirm_received": "select app.order_confirm_received(:id)",
     "new_code": "select app.order_new_handover_code(:id)",
@@ -698,14 +757,21 @@ async def handle_shipping_webhook(
     return result
 
 
-async def fast_forward(engine: AsyncEngine | None, claims: dict, order_id: uuid.UUID) -> str:
-    """Demo: move the order's current deadline to now (app_integrations + the
-    caller's verified claims; the function checks they take part in the order)."""
+# Demo tools: app_integrations plus the caller's verified claims, so the functions
+# check who asks. fast_forward moves the current deadline to now; accept answers for
+# a shared demo seller only.
+DEMO_SQL = {
+    "fast_forward": "select app.demo_fast_forward(:id)",
+    "accept": "select app.demo_accept(:id)",
+}
+
+
+async def demo_act(
+    engine: AsyncEngine | None, claims: dict, order_id: uuid.UUID, tool: str
+) -> None:
     async with integration_transaction(engine, claims) as conn:
         try:
-            return (
-                await conn.execute(text("select app.demo_fast_forward(:id)"), {"id": order_id})
-            ).scalar_one()
+            await conn.execute(text(DEMO_SQL[tool]), {"id": order_id})
         except DBAPIError as exc:
             if (err := db_app_error(exc)) is not None:
                 raise err from exc
@@ -767,7 +833,7 @@ async def wallet(db: AsyncConnection, uid: uuid.UUID, limit: int, before: int | 
         await db.execute(
             text(
                 """select coalesce(sum(item_price_centavos), 0) from app.orders
-                   where seller_id = :uid and payment_method = 'online' and paid_at is not null
+                   where seller_id = :uid and payment_method = 'online' and accepted_at is not null
                      and app.order_is_open(status)"""
             ),
             {"uid": uid},

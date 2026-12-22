@@ -204,11 +204,15 @@ async def ensure_not_restricted(db: AsyncConnection, uid: uuid.UUID) -> None:
 
 
 async def _check_money(db: AsyncConnection, uid: uuid.UUID) -> None:
+    # Unpaid requests from buyers don't count: pausing the listings (next step) ends them.
     money = (
         await db.execute(
             text(
                 """select exists (select 1 from app.orders where :uid in (buyer_id, seller_id)
-                                  and app.order_is_open(status)) as open_orders,
+                                  and app.order_is_open(status)
+                                  and not (seller_id = :uid and paid_at is null
+                                           and status in ('pending_payment', 'requested'))
+                                 ) as open_orders,
                           (select coalesce(sum(amount_centavos), 0) from app.ledger_entries
                             where account = 'seller' and user_id = :uid) as balance"""
             ),

@@ -331,7 +331,7 @@ async def unread_total(db: AsyncConnection, uid: uuid.UUID) -> int:
 # --- messages ----------------------------------------------------------------------
 
 _MESSAGE_SQL = """
-    select m.id, m.kind::text as kind, m.body, m.sender_id, m.created_at,
+    select m.id, m.kind::text as kind, m.body, m.sender_id, m.created_at, m.order_id,
            o.id as o_id, o.amount_centavos as o_amount, o.status::text as o_status,
            o.created_at as o_created, o.expires_at as o_expires, o.responded_at as o_responded
     from app.messages m
@@ -358,6 +358,7 @@ def _message(row: Any, uid: uuid.UUID) -> Message:
         mine=row["sender_id"] == uid,
         created_at=row["created_at"],
         offer=offer,
+        order_id=row["order_id"],
     )
 
 

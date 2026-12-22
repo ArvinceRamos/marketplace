@@ -21,6 +21,8 @@ export type Message = {
   mine: boolean;
   created_at: string;
   offer: Offer | null;
+  /** Set on order notes, e.g. "Request to buy sent". */
+  order_id?: string | null;
 };
 
 export type MessagePage = { items: Message[]; next_before: number | null };

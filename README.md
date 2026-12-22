@@ -18,8 +18,11 @@ enter as a buyer, seller, or moderator, with no sign-up.
 - **Money that can't go missing.** Payments, refunds, and payouts are written to an append-only
   ledger where every transaction must add up to zero. The database enforces it, not just the API
   ([migration](supabase/migrations/20261013000500_orders_payments.sql)).
-- **One item, one buyer.** Two people pressing Buy at the same moment: row locks and a unique index
-  let exactly one through.
+- **The seller decides.** Buy sends a request; the item leaves the listings only when the seller accepts
+  or a payment goes through. No answer in 24 hours means a full refund
+  ([migration](supabase/migrations/20261224000200_seller_accept.sql)).
+- **One item, one buyer.** Two people paying at the same moment: row locks and a unique index let
+  exactly one through, and the other is refunded.
 - **Payment events like a real provider's.** MockPay and MockCourier send signed webhooks; forged,
   late, and repeated events are refused or ignored ([code](backend/app/integrations/)).
 - **Two walls for access.** The API checks permissions, and Postgres row-level security checks them
@@ -165,7 +168,7 @@ npm run db:demo
 It can be re-run: it replaces the previous `@demo.test` accounts and everything they made, and
 touches no other account. Demo users log in as `<username>@demo.test`; the script prints the
 password. To use your own photos, see [demo_photos](backend/scripts/demo_photos/README.md). It also creates
-13 demo orders in every state (unpaid, paid, shipped, delivered, completed with reviews, cancelled,
+17 demo orders in every state (unpaid, waiting for the seller, paid, shipped, delivered, completed with reviews, cancelled,
 disputed, refunded, COD, a seller report on a paid meetup), 2 open reports, and a moderator: `demo_moderator@demo.test` (same password).
 
 For the one-click demo buttons on the login page, pick the password yourself and give the frontend
@@ -190,7 +193,15 @@ $env:DEMO_PASSWORD = "<same as NEXT_PUBLIC_DEMO_PASSWORD on Vercel>"
 npm run db:demo -- --hosted <ref>
 ```
 
-### Release checklist for Phase 18
+### Release checklist for Phase 19
+The old API doesn't know the new order status, and the new API needs the migration, so do the steps
+one right after the other.
+1. Back up, then apply `requested_status` and `seller_accept` to the hosted database. Unpaid
+   checkouts open at that moment are cancelled.
+2. Merge to `main` (Vercel and Render deploy from it).
+3. Reset the demo data (above), then try a request, "Accept as seller (demo)", and a decline.
+
+### Release checklist for Phase 18 (done 2026-12-23)
 Order matters: the old API can't upload photos once the migration is in, and the new API needs it.
 1. Apply the missing migrations to the hosted database (`fk_indexes`, `demo_hardening`).
 2. Render: keep `DEMO_TOOLS_ENABLED=true`. Vercel: set `NEXT_PUBLIC_DEMO_PASSWORD`,
@@ -210,10 +221,13 @@ escrow in the Philippines needs a licensed payment partner (BSP rules), which is
 Try it (after `npm run db:demo`, signed in as a demo seller):
 1. Open any listing → **Buy** → choose meetup or delivery, and protected payment (MockPay), cash, or
    COD. The server prices everything: item, shipping (demo flat rates), and the buyer fee (₱15 + 5%,
-   online only). Sellers pay nothing.
+   online only). Sellers pay nothing. Cash and COD send the seller a request; the item stays listed.
 2. MockPay: press **Simulate successful payment** (or failure). It sends a signed webhook to the API,
-   exactly like a real provider would.
-3. Seller, in **Account → Orders → Selling**: **Mark as shipped** (fake `DEMO-…` waybill). Use
+   exactly like a real provider would. The item is now reserved.
+3. Seller, in **Account → Orders → Selling**: **Accept** or **Decline** within 24 hours (the page shows
+   the buyer's record; declining refunds a paid order). Testing alone as the buyer? Press **Accept as
+   seller (demo)**.
+   Then **Mark as shipped** (fake `DEMO-…` waybill). Use
    **Test-mode tools → Advance tracking** to move the parcel, and **Skip ahead** to make a deadline
    pass now (auto-cancel, auto-release, dispute escalation) instead of waiting days. Only the side
    that is waiting may skip: the buyer marks the parcel delivered and skips their own 2-day check;

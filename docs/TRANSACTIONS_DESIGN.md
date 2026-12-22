@@ -1,7 +1,8 @@
 # Transactions Design (orders, simulated payments, fulfilment, disputes)
 
-Last updated: 2026-10-14 · Status: built in Phases 10–12 (migrations `20261013000400`–`700`);
-Phase 14 audit fixes in `20261014000100` (see `docs/AUDIT_2026-10-13.md`).
+Last updated: 2026-12-23 · Status: built in Phases 10–12 (migrations `20261013000400`–`700`);
+Phase 14 audit fixes in `20261014000100` (see `docs/AUDIT_2026-10-13.md`);
+Phase 19 seller accept in `20261224000100`–`200`.
 Differences from the first design: a dispute refund marks the item **sold** (the buyer keeps it;
 no returns), and errors from the money functions use SQLSTATE `MKnnn` with a hint (mapped by the API).
 Research behind it: `docs/research/TRANSACTIONS_RESEARCH.md`.
@@ -17,7 +18,7 @@ Research behind it: `docs/research/TRANSACTIONS_RESEARCH.md`.
 | D2 | Include simulated **COD** | Common in PH; shows a second money path (courier remits to the seller) |
 | D3 | Buyer fee **₱15 + 5%** of the item price on online payments; seller fee ₱0 | Mirrors Vinted's model; demo numbers only |
 | D4 | Keep chat deals (Phases 5–7) unchanged; orders are an extra "Buy" path | Carousell PH style stays; the protected checkout is an add-on |
-| D5 | Timers are **lazy** (checked when someone reads an order), like `expire_stale_offers` | No background workers on the free plan |
+| D5 | Timers are **lazy** (checked when someone reads an order), like `expire_stale_offers`; since Phase 19 the API also sweeps due orders every 5 minutes while it is awake | No background workers on the free plan; an unanswered request must not stay open because nobody looks |
 | D6 | Money rules live in **Postgres `security definer` functions**; users get no write grants on order/payment/ledger tables | One place enforces state, amounts, and locks; RLS still limits reads |
 | D7 | Webhooks run as a new role **`app_integrations`** (execute-only on integration functions) | No user identity on a webhook; no BYPASSRLS; no secret key |
 | D8 | Admin = `app_metadata.role = 'admin'` in the verified token; every admin action goes through a definer function that writes an audit row | Users can't edit `app_metadata`; actions are traceable |
@@ -50,12 +51,14 @@ if the listing names couriers, it must be one of them, otherwise any of the five
 ```mermaid
 stateDiagram-v2
   [*] --> pending_payment: Buy (online)
-  [*] --> confirmed: Buy (cash or COD)
-  pending_payment --> confirmed: payment succeeded (webhook)
-  pending_payment --> cancelled: buyer cancels / 30 min pass
+  [*] --> requested: Buy (cash or COD)
+  pending_payment --> requested: payment succeeded (webhook), item reserved
+  pending_payment --> cancelled: buyer cancels / 30 min pass / item gone
+  requested --> confirmed: seller accepts (cash or COD: item reserved now)
+  requested --> cancelled: seller declines / buyer cancels / 24 h pass / item gone
   confirmed --> shipped: seller ships (delivery)
   confirmed --> completed: seller enters handover code (meetup)
-  confirmed --> cancelled: buyer or seller cancels / ship-by (5 d) or meet-by (7 d) passes
+  confirmed --> cancelled: buyer or seller cancels / no-show / deadline passes
   shipped --> delivered: courier "delivered" (online)
   shipped --> completed: courier "delivered" (COD) / buyer confirms received
   shipped --> disputed: buyer: not received
@@ -67,26 +70,54 @@ stateDiagram-v2
   cancelled --> [*]
   refunded --> [*]
 ```
-- **Listing effects:** creating an order sets the listing to **`reserved`** (new status; no new
+### The seller accepts first (Phase 19)
+Before, pressing Buy reserved the item at once and the seller was never asked, so anyone could take
+items off the market for free. Now:
+
+| | Cash or COD | Online |
+|---|---|---|
+| Buy | sends a request; the item stays listed, and others may ask too | goes to payment; the item stays listed until paid |
+| Reserved when | the seller accepts one request; the others end as `unavailable` | the payment succeeds; the other requests end |
+| Seller declines, or 24 h pass | request ends | full refund, item back on sale |
+
+- **Why pay before the answer online:** the money shows the buyer is serious, as on Vinted. Carousell
+  SG does the same with a 3-day answer time (`research/TRANSACTIONS_RESEARCH.md` §3).
+- **Two payments at the same moment:** the first one locks the listing and wins. The second is
+  captured and refunded in full, and its order ends as `unavailable`.
+- **Lock order:** listing → its orders → payments and disputes, in every function, so parallel
+  payments, accepts, and cancels can't deadlock.
+- **Only a holder frees the item:** cancelling a request that never held it changes nothing.
+- **A listing that stops being for sale** (paused, sold, deleted, hidden) ends its open requests and
+  unpaid checkouts (trigger `listings_close_requests`). Paid requests go on: they hold the item.
+- **Limits on buyers:** at most 3 open orders that cost nothing yet (unpaid, waiting, cash, COD).
+  Backing out after acceptance (cancel, or a no-show the seller reports) on 3 *different* sellers in
+  30 days pauses cash and COD for that buyer; paying online still works.
+- **What the seller sees before answering:** the buyer's rating, completed purchases, and how often
+  they backed out. The request opens the chat, so the unread badge shows it.
+
+- **Listing effects:** a payment (online) or the seller's yes (cash, COD) sets the listing to
+  **`reserved`** (no new
   chats, offers, or orders; pending offers expire as when it leaves `active`). `completed` → listing
   `sold`. `cancelled`/`refunded` → listing back to `active` (if still reserved).
   Only order functions move a listing into or out of `reserved`.
-- **Cancel rules:** buyer may cancel in `pending_payment` or `confirmed`; seller may cancel in
-  `confirmed`. Cancelling a paid order refunds it in full (item, shipping, fee).
+- **Cancel rules:** buyer may cancel in `pending_payment`, `requested`, or `confirmed`; seller
+  declines in `requested` and may cancel in `confirmed`. Cancelling a paid order refunds it in full (item, shipping, fee).
   **Phase 14:** a paid meetup in `confirmed` can be cancelled by the seller only, so a buyer can't
   take the item, keep the code, and cancel for a refund.
 - **Unpaid holds (Phase 14):** cash and COD orders reserve the listing for 3 days (meet-by or
-  ship-by) instead of 7/5, and a buyer may have at most 3 open cash/COD orders.
+  ship-by) instead of 7/5, counted from the seller's acceptance.
 - **Snapshot (Phase 14):** the order keeps the listing's description and condition at purchase,
   for moderators deciding "not as described". Reserved listings can't be edited (fields or photos).
 - **Late payment:** a payment that succeeds after its order was cancelled is captured and refunded
   at once (recorded in the ledger), never silently kept.
-- One open order per listing (partial unique index + listing row lock).
+- One order holds a listing (partial unique index + listing row lock); one open order per buyer
+  and listing (second partial unique index).
 
 ### Timers (lazy, D5)
 | Timer | Length | On expiry |
 |---|---|---|
 | `payment_due_at` | 30 min after order | cancelled (`payment_expired`) |
+| `accept_by` | 24 h after the request or payment | cancelled (`no_answer`) + refund if paid |
 | `ship_by` | 5 days after confirmed (delivery) | cancelled (`not_shipped`) + refund |
 | `meet_by` | 7 days after confirmed (meetup) | cancelled (`not_met`) + refund |
 | `confirm_by` | 2 days after delivered (online delivery) | completed + release |
@@ -95,8 +126,8 @@ stateDiagram-v2
 | review blind period | until both review, or 14 days after completed | reviews become public |
 
 `app.order_tick(order)` applies due timers; the API calls it before every order read or action,
-and `app.orders_tick_mine()` before lists. Creating an order first expires stale
-`pending_payment` orders on that listing.
+and `app.orders_tick_mine()` before lists. `services/sweeper.py` applies the rest every 5 minutes
+(`app.orders_due`, `app.order_sweep`, one order per transaction), and once when the API wakes up.
 
 ## 5. Payments (MockPay) and webhooks
 ```mermaid
@@ -116,7 +147,7 @@ sequenceDiagram
   Mock->>API: deliver to webhook handler (same code as POST /payments/webhooks/mock)
   API->>API: verify signature, 5-min timestamp tolerance
   API->>DB: SET LOCAL ROLE app_integrations; app.payment_succeeded(event_id, ref, amount)
-  DB-->>DB: idempotent (provider_events), amount check, order → confirmed, ledger capture
+  DB-->>DB: idempotent (provider_events), amount check, order → requested, listing → reserved, ledger capture
 ```
 - Signature header: `MockPay-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">` with
   `MOCKPAY_WEBHOOK_SECRET`. Compared in constant time. Same scheme for the mock courier
@@ -137,7 +168,7 @@ sequenceDiagram
 | Withdrawal | seller(user) −amount · external(user) +amount |
 
 - **Available balance** = sum of the user's `seller` entries. **Pending** = item prices of the
-  user's open online sales (money in escrow).
+  user's accepted open online sales (money in escrow).
 - Withdrawal: ₱100 minimum, at most the available balance, to "Demo bank" (no account details).
   Locked per user so two withdrawals can't overdraw.
 - Cash meetups write no ledger rows (money is outside the app).
@@ -150,10 +181,12 @@ sequenceDiagram
   Only the buyer may send the last step (`delivered`), so a seller can't start the payout clock.
 - **Meetup handover code:** 6 random digits, stored in `order_secrets`, readable only by the
   buyer. The seller enters it; 5 wrong tries lock it until the buyer makes a new code.
+- **Demo accept (Phase 19):** a buyer testing alone can press "Accept as seller (demo)". It works
+  only when the seller is a shared demo account (`app_metadata.demo`), never for a real one.
 - **Demo fast-forward:** in test mode a participant can "Skip ahead" on an order, which moves its
   current deadline to now so the next read applies the timer. Lets a reviewer see auto-release,
   auto-cancel, and escalation without waiting days. **Phase 14:** only the side that is waiting may
-  skip: the buyer skips their own 2-day check (`confirm_by`); the seller skips a paid meetup's
+  skip: the buyer skips the seller's 24 hours (`accept_by`) and their own 2-day check (`confirm_by`); the seller skips a paid meetup's
   `meet_by` (it ends in a refund) and an escalated dispute's 14 days (it ends in a refund).
 
 ## 8. Disputes (online orders only)

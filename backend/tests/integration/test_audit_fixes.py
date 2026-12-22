@@ -13,11 +13,11 @@ from .test_api_orders import (
     API,
     PRICE,
     auth,
+    buy,
     code,
     ledger_sum,
     listing_with_options,
     orders_client,
-    pay,
     place,
 )
 
@@ -44,8 +44,7 @@ def balance(api, user) -> int:
 async def paid_meetup(api, db, users):
     seller, buyer = users.create("seller"), users.create("buyer")
     listing = await listing_with_options(db, seller)
-    oid = place(api, buyer, listing).json()["id"]
-    pay(api, buyer, oid)
+    oid = buy(api, seller, buyer, listing)["id"]
     return seller, buyer, listing, oid
 
 
@@ -55,8 +54,7 @@ async def paid_meetup(api, db, users):
 async def test_seller_cannot_release_escrow_with_demo_tools(api, db, users):
     seller, buyer = users.create("seller"), users.create("buyer")
     listing = await listing_with_options(db, seller)
-    oid = place(api, buyer, listing, fulfilment="delivery", courier="jnt").json()["id"]
-    pay(api, buyer, oid)
+    oid = buy(api, seller, buyer, listing, fulfilment="delivery", courier="jnt")["id"]
     assert post(api, seller, f"/orders/{oid}/ship").status_code == 200
 
     for _ in range(3):  # picked up, in transit, out for delivery
@@ -100,7 +98,7 @@ async def test_paid_meetup_buyer_cannot_cancel_or_skip(api, db, users):
 
     # Cash meetups move no money, so the buyer may still back out.
     other = await listing_with_options(db, seller)
-    cash = place(api, buyer, other, payment="cash").json()
+    cash = buy(api, seller, buyer, other, payment="cash")
     assert "cancel" in cash["actions"]
     assert post(api, buyer, f"/orders/{cash['id']}/cancel").json()["status"] == "cancelled"
 
@@ -184,17 +182,18 @@ async def test_escalated_dispute_timer_runs_on_list_reads(api, db, users):
 async def test_unpaid_orders_are_capped_and_held_briefly(api, db, users):
     seller, buyer = users.create("seller"), users.create("buyer")
     listings = [await listing_with_options(db, seller) for _ in range(5)]
-    first = place(api, buyer, listings[0], payment="cash").json()
+    first = buy(api, seller, buyer, listings[0], payment="cash")
     meet_by = datetime.fromisoformat(first["meet_by"])
     assert meet_by - datetime.now(UTC) <= timedelta(days=3)
-    cod = place(api, buyer, listings[1], fulfilment="delivery", payment="cod", courier="jnt")
-    assert datetime.fromisoformat(cod.json()["ship_by"]) - datetime.now(UTC) <= timedelta(days=3)
+    cod = buy(api, seller, buyer, listings[1], fulfilment="delivery", payment="cod", courier="jnt")
+    assert datetime.fromisoformat(cod["ship_by"]) - datetime.now(UTC) <= timedelta(days=3)
     assert place(api, buyer, listings[2], payment="cash").status_code == 201
 
     res = place(api, buyer, listings[3], payment="cash")
-    assert (res.status_code, code(res)) == (409, "too_many_unpaid_orders")
+    assert (res.status_code, code(res)) == (409, "too_many_open_orders")
     assert api.get(f"{API}/listings/{listings[3]}").json()["status"] == "active"
-    assert place(api, buyer, listings[3]).status_code == 201  # paying online is fine
+    res = place(api, buyer, listings[3])  # an unpaid checkout counts too (T42)
+    assert (res.status_code, code(res)) == (409, "too_many_open_orders")
 
     # Finishing one frees a slot.
     post(api, buyer, f"/orders/{first['id']}/cancel")
@@ -208,7 +207,7 @@ async def test_reserved_listing_is_frozen_and_order_keeps_description(api, db, u
     seller, buyer = users.create("seller"), users.create("buyer")
     listing = await listing_with_options(db, seller)
     await db.admin("update app.listings set description = 'Mint, with box.' where id = $1", listing)
-    oid = place(api, buyer, listing, payment="cash").json()["id"]
+    oid = buy(api, seller, buyer, listing, payment="cash")["id"]
 
     res = api.patch(f"{API}/listings/{listing}", headers=auth(seller), json={"title": "Broken"})
     assert (res.status_code, code(res)) == (409, "listing_reserved")
@@ -263,8 +262,7 @@ async def test_moderator_cannot_decide_own_dispute(api, db, users):
     seller = users.create("seller")
     mod = users.create("mod", app_metadata={"role": "admin"})
     listing = await listing_with_options(db, seller)
-    oid = place(api, mod, listing).json()["id"]
-    pay(api, mod, oid)
+    oid = buy(api, seller, mod, listing)["id"]
     post(api, seller, f"/orders/{oid}/dispute/report-buyer", {})
     dispute_id = get(api, mod, oid)["dispute"]["id"]
     res = post(
@@ -281,7 +279,7 @@ async def test_ratings_count_once_per_reviewer(api, db, users):
     seller, buyer = users.create("seller"), users.create("buyer")
     for rating in (5, 3):
         listing = await listing_with_options(db, seller)
-        oid = place(api, buyer, listing, payment="cash").json()["id"]
+        oid = buy(api, seller, buyer, listing, payment="cash")["id"]
         the_code = get(api, buyer, oid)["handover_code"]
         post(api, seller, f"/orders/{oid}/handover", {"code": the_code})
         post(api, buyer, f"/orders/{oid}/review", {"rating": rating})
@@ -308,7 +306,7 @@ async def test_listing_viewer(api, db, users):
         "my_conversation_id": None,
         "my_open_order_id": None,
     }
-    oid = place(api, buyer, listing, payment="cash").json()["id"]
+    oid = buy(api, seller, buyer, listing, payment="cash")["id"]
     theirs = api.get(f"{API}/listings/{listing}/viewer", headers=auth(buyer)).json()
     assert (theirs["is_owner"], theirs["status"], theirs["my_open_order_id"]) == (
         False,
